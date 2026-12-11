@@ -2995,6 +2995,29 @@ Ownership is disjoint; timed benchmarks stay serialized.
   enc_convolution resident variants sharing enc_state (snapshots only
   at CTC/boundary + final), then async submission measurements.
 
+## Entry 138 — Fused gate+up in both FFN paths; resident attention/conv committed
+
+- Fused gate+up (BK32 tiles, bias+SiLU epilogue) now used by BOTH the
+  standalone and resident-state FFN paths (env
+  `NANO_VULKAN_FUSED_GATEUP=0` restores unfused). Descriptor allocation
+  hoisted to pre-recording ensure chains; FFN ensure_set binding arrays
+  widened [5]->[8] (6-binding gate+up set had overflowed the stack array
+  — driver segfault on first fused run, fixed and verified).
+- Resident attention/convolution variants (enc_state-sharing, residual
+  epilogue on device, snapshots only at CTC/boundary layers) and the
+  full resident encoder loop are now committed together with the FFN
+  wiring they depend on.
+- el steady-state A/B both orderings (same binary): encoder fused
+  pooled ~1.49 s vs unfused ~1.65 s (~10% win), transcripts identical.
+- Pinned corpus: **9.883 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan8.jsonl`); encoder
+  65.2%, decoder 33.7%. Cross-session vs Entry 136's 10.506 is within
+  clock variance — same-session A/B above is the fused-gain evidence.
+  No CrispASR rerun (user instruction stands; recorded ~25.68).
+- Next in queue: warp-per-row subgroup GEMV (C-D1), merged GEMV
+  dispatches (C-D3), async submission with deferred harvest points,
+  full-resident timestamps modes verification (boundary/ctc/forced).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

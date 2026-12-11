@@ -681,14 +681,35 @@ Encoded encode(const Model& model, const Matrix& mel, bool timing) {
                 };
                 ok = ff("feed_forward1");
                 if (!ok) break;
-                Matrix cur;
-                ok = vulkan_enc_snapshot(cur);
+                {
+                    const std::string aprefix = layer + ".self_attn";
+                    ok = vulkan_enc_attention(
+                        model.get(layer + ".norm_self_att.weight"),
+                        model.get(aprefix + ".linear_q.weight"),
+                        model.get(aprefix + ".linear_k.weight"),
+                        model.get(aprefix + ".linear_v.weight"),
+                        model.get(aprefix + ".q_norm.weight"),
+                        model.get(aprefix + ".k_norm.weight"),
+                        model.get(aprefix + ".linear_out.weight"),
+                        model.get(aprefix + ".linear_out.bias"),
+                        rotary.cosine, rotary.sine);
+                }
                 if (!ok) break;
-                residual_add(cur, self_attention(model, cur, layer, rotary));
-                ok = vulkan_enc_load(cur);
-                if (!ok) break;
-                residual_add(cur, convolution(model, cur, layer));
-                ok = vulkan_enc_load(cur);
+                {
+                    const std::string cprefix = layer + ".conv";
+                    ok = vulkan_enc_convolution(
+                        model.get(layer + ".norm_conv.weight"),
+                        model.get(cprefix + ".pointwise_conv1.weight"),
+                        model.get(cprefix + ".pointwise_conv1.bias"),
+                        model.get(cprefix + ".depthwise_conv.weight"),
+                        model.get(cprefix + ".depthwise_conv.bias"),
+                        model.get(cprefix + ".batch_norm.running_mean"),
+                        model.get(cprefix + ".batch_norm.running_var"),
+                        model.get(cprefix + ".batch_norm.weight"),
+                        model.get(cprefix + ".batch_norm.bias"),
+                        model.get(cprefix + ".pointwise_conv2.weight"),
+                        model.get(cprefix + ".pointwise_conv2.bias"));
+                }
                 if (!ok) break;
                 ok = ff("feed_forward2");
                 if (ok && timing && index == ctc_layer) ok = vulkan_enc_snapshot(vk_encoded.ctc_state);

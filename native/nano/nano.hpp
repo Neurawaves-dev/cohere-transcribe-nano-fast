@@ -56,6 +56,14 @@ bool vulkan_enc_snapshot(Matrix& out);
 bool vulkan_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w, const Tensor& up_w,
                              const Tensor& gate_bias, const Tensor& up_bias,
                              const Tensor& down_w, const Tensor& down_b, float residual_scale);
+// Resident attention/convolution: operate on enc_state in place (residual included).
+bool vulkan_enc_attention(const Tensor& norm_w, const Tensor& qw, const Tensor& kw, const Tensor& vw,
+                          const Tensor& qn_w, const Tensor& kn_w, const Tensor& out_w, const Tensor& out_b,
+                          const Matrix& cos, const Matrix& sin);
+bool vulkan_enc_convolution(const Tensor& norm_w, const Tensor& pw1_w, const Tensor& pw1_b,
+                            const Tensor& dw_w, const Tensor& dw_b, const Tensor& bn_mean,
+                            const Tensor& bn_var, const Tensor& bn_gain, const Tensor& bn_shift,
+                            const Tensor& pw2_w, const Tensor& pw2_b);
 #endif
 #ifdef NANO_CUDA
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->
