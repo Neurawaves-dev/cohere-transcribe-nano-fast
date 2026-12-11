@@ -42,6 +42,13 @@ bool vulkan_convolution(const Matrix& input, const Tensor& norm_w, const Tensor&
                         const Tensor& bn_mean, const Tensor& bn_var, const Tensor& bn_gain,
                         const Tensor& bn_shift, const Tensor& pw2_w, const Tensor& pw2_b,
                         Matrix& output);
+// Device-resident encoder attention: norm -> QKV -> qk-norm+RoPE (K written
+// transposed, Q pre-scaled) -> per-head scores GEMM -> row softmax -> AV ->
+// output projection, one submission.
+bool vulkan_attention(const Matrix& input, const Tensor& norm_w, const Tensor& qw,
+                      const Tensor& kw, const Tensor& vw, const Tensor& qn_w, const Tensor& kn_w,
+                      const Tensor& out_w, const Tensor& out_b, const Matrix& cos, const Matrix& sin,
+                      Matrix& output);
 #endif
 #ifdef NANO_CUDA
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->

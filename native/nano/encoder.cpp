@@ -322,6 +322,23 @@ void softmax(float* scores, int length) {
 }
 
 Matrix self_attention(const Model& model, const Matrix& input, const std::string& layer, const Rotary& rotary) {
+#ifdef NANO_VULKAN
+    {
+        const std::string prefix = layer + ".self_attn";
+        Matrix device_output;
+        if (vulkan_attention(input, model.get(layer + ".norm_self_att.weight"),
+                             model.get(prefix + ".linear_q.weight"),
+                             model.get(prefix + ".linear_k.weight"),
+                             model.get(prefix + ".linear_v.weight"),
+                             model.get(prefix + ".q_norm.weight"),
+                             model.get(prefix + ".k_norm.weight"),
+                             model.get(prefix + ".linear_out.weight"),
+                             model.get(prefix + ".linear_out.bias"),
+                             rotary.cosine, rotary.sine, device_output)) {
+            return device_output;
+        }
+    }
+#endif
 #ifdef NANO_CUDA
     {
         const std::string prefix = layer + ".self_attn";
