@@ -2935,6 +2935,24 @@ Ownership is disjoint; timed benchmarks stay serialized.
   chunk instead of per-module round-trips), async submission across
   calls, bias-fused GEMM epilogues, subgroup reductions where they win.
 
+## Entry 135 — Agent proposals consolidated; device-local scratch rejected at gate
+
+- Parallel proposal agents A (GEMM), B (residency), C (decoder/method)
+  delivered `docs/vulkan-opt/agent-{a,b,c}-*.md`; consolidated queue in
+  `docs/vulkan-optimization-queue.md`. Top items: warp-tile SGEMM v2
+  with static indexing (A1), fused gate+up (A3), warp-per-row subgroup
+  GEMV (C-D1), norm-folded GEMV (C-D2), merged dispatches (C-D3),
+  fused decode attention (C-D4), full resident encoder (B-P1).
+- P2 experiment (device-local activation buffers + staging copies in
+  `vulkan_linear`, env `NANO_VULKAN_DEVLOCAL_ACT=1`): interleaved
+  microbench vs host-visible activations was mixed/within variance
+  (gate 650: 36.5-37.3 ms devlocal vs 31.3-33.0 ms host; down 315:
+  rb kernel 6.4 ms devlocal vs 10.0 ms host, tiled opposite) — does
+  not clear the >=1.5x gate. **Default stays host-visible activations**;
+  device-local path kept opt-in. Correctness unchanged (exact all shapes).
+- el steady encoder after flip-back: 1.48 s, transcript exact.
+  No corpus run this round (iteration guardrail).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

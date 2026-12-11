@@ -1,0 +1,66 @@
+# Vulkan optimization queue (shared planning file)
+
+Status: living queue. Agents append proposals in their own files under
+`docs/vulkan-opt/`; the main session consolidates accepted items here and
+implements them one at a time.
+
+## Current state (measured)
+
+- Lane: `--device vulkan` in `native/nano/` (C++20 + SPIR-V shaders in
+  `native/nano/shaders/`). Encoder: tiled SGEMM (BK16/BK32 auto by K,
+  transposed device-local weight cache), device-resident FFN and
+  convolution and attention modules (one submission each, persistent
+  buffers/descriptor sets/fence).
+- Decoder: int8 group-64 GEMV (workgroup/row) for rows==1 K>=1024;
+  CPU Q8 fallback otherwise. Norms/attention in decoder still host CPU.
+- Corpus (pinned 28, text): 9.833 RTFx, 28/28 exact. Recorded
+  baselines: CrispASR Vulkan ~25.68, CUDA lane 112.35, CPU 12.535 bracket.
+- el steady-state (resident JSONL): encoder Vulkan 1.42 s vs CPU 1.66 s;
+  decoder tied ~1.21 s. Encoder share of corpus time ~67%, decoder ~33%.
+- Microbench (`benchmarks/prototypes/vulkan_sgemm_test.cpp`):
+  gate/up 650x2304x768 tiled32 88 GFLOPS, down 315x768x2304 tiled16
+  156 GFLOPS; register-blocked 64-tile variant was slower (rejected).
+- Bottlenecks (known): per-module upload/download round-trips in encoder
+  (state not resident across blocks), synchronous fence wait per
+  FFN/conv/attention/GEMM call, CPU-side decoder attention/norms,
+  GEMM kernel at ~80-160 GFLOPS vs ~1900 GFLOPS sustained library peak.
+
+## Iteration rules (resource guardrails)
+
+- NO full-corpus runs during iteration. Verify with: microbench shapes,
+  el/ko resident steady-state medians, and only then a corpus milestone run.
+- ONE GPU/benchmark process at a time (4 GB VRAM, RAM pressure / swap-full
+  history — no parallel benchmark agents, no background builds while
+  another build runs).
+- Exactness gate always: transcripts must stay verbatim-exact on test clips.
+- CUDA-lane lessons in `docs/final-report.md` (E30-E50) are the reference
+  menu: norm folding, fused epilogues, async/pinned staging analogs,
+  subgroup reductions, FP16 KV/storage where exactness allows.
+
+## Queue (accepted items get appended here by main session)
+
+- [ ] Full resident encoder state (E41 completion): state resident across
+      all 24 blocks; snapshots only at CTC/boundary layers.
+- [ ] Async submission across calls (defer fence waits / double-buffered
+      activation slots where consumer allows).
+- [ ] Bias-fused GEMM epilogues in SGEMM shaders (remove host bias passes).
+- [ ] Subgroup-shuffle reductions in rms_norm / softmax_rows.
+- [ ] Decoder: norm-folded GEMV (E42 analog) + fused decode attention.
+
+## Consolidated priority (main session, after agent reports A/B/C)
+
+Done since seeding: resident FFN, resident convolution, resident
+attention, int8 GEMV lane (Entries 132-134). Device-local activation
+scratch measured neutral at the P2 gate (Entry 135) — opt-in only.
+
+Next queue (microbench/stready-state verification only; no corpus
+runs until a milestone):
+1. Warp-tile SGEMM v2 with static indexing (A1) — largest GEMM lever.
+2. Fused gate+up GEMM with bias+SiLU epilogue (A3) in resident FFN.
+3. Warp-per-row subgroup i8 GEMV (C-D1) + norm-folded variant (C-D2).
+4. Merged QKV/gate-up GEMV dispatches (C-D3).
+5. Fused decode attention + device KV residency (C-D4), FP16 cross-KV
+   toggle after (C-D5).
+6. Full resident encoder state across modules (B-P1 completion:
+   enc_attention/enc_convolution resident variants + snapshots).
+7. Async submission (B-P4) only with timestamp evidence of bubbles.
