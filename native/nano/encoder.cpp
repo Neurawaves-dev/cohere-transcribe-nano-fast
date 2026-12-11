@@ -436,6 +436,25 @@ Matrix self_attention(const Model& model, const Matrix& input, const std::string
 }
 
 Matrix convolution(const Model& model, const Matrix& input, const std::string& layer) {
+#ifdef NANO_VULKAN
+    {
+        const std::string prefix = layer + ".conv";
+        Matrix device_output;
+        if (vulkan_convolution(input, model.get(layer + ".norm_conv.weight"),
+                               model.get(prefix + ".pointwise_conv1.weight"),
+                               model.get(prefix + ".pointwise_conv1.bias"),
+                               model.get(prefix + ".depthwise_conv.weight"),
+                               model.get(prefix + ".depthwise_conv.bias"),
+                               model.get(prefix + ".batch_norm.running_mean"),
+                               model.get(prefix + ".batch_norm.running_var"),
+                               model.get(prefix + ".batch_norm.weight"),
+                               model.get(prefix + ".batch_norm.bias"),
+                               model.get(prefix + ".pointwise_conv2.weight"),
+                               model.get(prefix + ".pointwise_conv2.bias"), device_output)) {
+            return device_output;
+        }
+    }
+#endif
 #ifdef NANO_CUDA
     {
         const std::string prefix = layer + ".conv";

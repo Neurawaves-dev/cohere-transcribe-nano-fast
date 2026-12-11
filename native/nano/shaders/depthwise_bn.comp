@@ -1,0 +1,25 @@
+#version 450
+layout(local_size_x = 256, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer G { float g[]; };
+layout(std430, binding = 1) readonly buffer TW { float tw[]; };
+layout(std430, binding = 2) readonly buffer FB { float fb[]; };
+layout(std430, binding = 3) readonly buffer BS { float bs[]; };
+layout(std430, binding = 4) readonly buffer BH { float bh[]; };
+layout(std430, binding = 5) writeonly buffer O { float o[]; };
+layout(push_constant) uniform PC { uint rows; uint cols; uint kernel; uint pad; } pc;
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (row >= pc.rows) return;
+    uint lid = gl_LocalInvocationID.x;
+    int pad = int(pc.kernel) / 2;
+    for (uint ch = lid; ch < pc.cols; ch += 256u) {
+        float acc = fb[ch];
+        for (uint tap = 0; tap < pc.kernel; ++tap) {
+            int src = int(row) + int(tap) - pad;
+            if (src < 0 || src >= int(pc.rows)) continue;
+            acc += g[uint(src) * pc.cols + ch] * tw[tap * pc.cols + ch];
+        }
+        float v = clamp(acc * bs[ch] + bh[ch], -87.0, 87.0);
+        o[row * pc.cols + ch] = v / (1.0 + exp(-v));
+    }
+}

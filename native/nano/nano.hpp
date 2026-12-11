@@ -35,6 +35,13 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
 bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor& gate_w,
                          const Tensor& up_w, const Tensor& gate_bias, const Tensor& up_bias,
                          const Tensor& down_w, const Tensor& down_b, Matrix& output);
+// Device-resident encoder convolution: norm -> pointwise1 -> fused
+// bias+sigmoid-GLU -> depthwise+BN+SiLU -> pointwise2, one submission.
+bool vulkan_convolution(const Matrix& input, const Tensor& norm_w, const Tensor& pw1_w,
+                        const Tensor& pw1_b, const Tensor& dw_w, const Tensor& dw_b,
+                        const Tensor& bn_mean, const Tensor& bn_var, const Tensor& bn_gain,
+                        const Tensor& bn_shift, const Tensor& pw2_w, const Tensor& pw2_b,
+                        Matrix& output);
 #endif
 #ifdef NANO_CUDA
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->

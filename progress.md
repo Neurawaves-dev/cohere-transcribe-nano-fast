@@ -2892,6 +2892,28 @@ Ownership is disjoint; timed benchmarks stay serialized.
   per-module upload/download and CPU attention/conv work), then a
   Vulkan decoder GEMV lane. Parity target unchanged.
 
+## Entry 133 — Vulkan device-resident convolution module
+
+- `vulkan_convolution`: rms_norm -> pointwise1 GEMM -> fused
+  bias+sigmoid-GLU shader -> depthwise+BN+SiLU shader (folded bias,
+  tap-major weights uploaded per call) -> pointwise2 GEMM, one
+  submission per module with pipeline barriers; persistent buffers
+  and descriptor sets (norm/sigmoid/depthwise/GEMM layouts).
+- Bug found+fixed during bring-up: descriptor-layout binding array
+  sized [5] but depthwise needs 6 bindings -> stack corruption/OOM
+  on first run; fixed to [8], exact thereafter.
+- el steady-state (resident JSONL): encoder Vulkan 1.82 s vs CPU
+  1.57 s same session (1.16x), transcript identical/exact.
+- Pinned corpus (auto-select kernels): **9.086 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan4.jsonl`); encoder
+  68.0%, decoder 29.9%. vs Entry 132's 8.774: +3.6% (within session
+  variance; no CrispASR rerun per user instruction — recorded
+  ~25.68 baseline stands).
+- Next: device-resident attention (norm/QKV/qk-norm+RoPE/scores/
+  softmax/AV/out in one submission — removes CPU flash-attention
+  cblas work), then decoder GEMV lane, then full resident encoder
+  state across all 24 blocks (E41 completion).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

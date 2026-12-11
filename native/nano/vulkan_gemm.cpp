@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,8 @@
 #include "shaders/sgemm_tiled32_spv.h"
 #include "shaders/rms_norm_spv.h"
 #include "shaders/bias_silu_mul_spv.h"
+#include "shaders/sigmoid_mul_spv.h"
+#include "shaders/depthwise_bn_spv.h"
 
 namespace nano {
 namespace {
@@ -49,6 +52,11 @@ struct VkCtx {
     VkDescriptorSet ds_norm = nullptr, ds_gate = nullptr, ds_up = nullptr,
                     ds_down = nullptr, ds_silu = nullptr;
     std::unordered_map<const Tensor*, DevBuf> plain_weights;  // 1D weights (norm)
+    VkDescriptorSetLayout dsl_sig = nullptr, dsl_dw = nullptr;
+    VkPipelineLayout layout_sig = nullptr, layout_dw = nullptr;
+    VkPipeline pipe_sig = nullptr, pipe_dw = nullptr;
+    DevBuf cv_wide, cv_sig, cv_tapw, cv_fold, cv_scale, cv_shift, cv_bg, cv_bu;
+    VkDescriptorSet ds_sig = nullptr, ds_dw = nullptr, ds_cv_gate = nullptr, ds_cv_down = nullptr;
     std::string device_name;
     bool ready = false;
     bool failed = false;
@@ -308,7 +316,7 @@ bool init(VkCtx& c) {
     if (vkCreateDescriptorPool(c.dev, &dpi, nullptr, &c.desc_pool) != VK_SUCCESS) return fail();
     {
         auto make_dsl = [&](uint32_t nbind, VkDescriptorSetLayout* out) {
-            VkDescriptorSetLayoutBinding binds[5]{};
+            VkDescriptorSetLayoutBinding binds[8]{};
             for (uint32_t i = 0; i < nbind; ++i) {
                 binds[i].binding = i;
                 binds[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -335,6 +343,12 @@ bool init(VkCtx& c) {
         if (!make_dsl(5, &c.dsl_silu) || !make_layout(c.dsl_silu, &c.layout_silu)) return fail();
         c.pipe_silu = make_pipeline(c, kSiluMulSpv, sizeof(kSiluMulSpv), c.layout_silu);
         if (!c.pipe_silu) return fail();
+        if (!make_dsl(4, &c.dsl_sig) || !make_layout(c.dsl_sig, &c.layout_sig)) return fail();
+        c.pipe_sig = make_pipeline(c, kSigmoidMulSpv, sizeof(kSigmoidMulSpv), c.layout_sig);
+        if (!c.pipe_sig) return fail();
+        if (!make_dsl(6, &c.dsl_dw) || !make_layout(c.dsl_dw, &c.layout_dw)) return fail();
+        c.pipe_dw = make_pipeline(c, kDepthwiseBnSpv, sizeof(kDepthwiseBnSpv), c.layout_dw);
+        if (!c.pipe_dw) return fail();
     }
     c.ready = true;
     return true;
@@ -647,6 +661,217 @@ bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor
     if (!ok) return false;
     for (int t = 0; t < output.rows; ++t)
         for (int j = 0; j < output.cols; ++j) output.row(t)[j] += down_b.data[j];
+    return true;
+}
+
+
+bool vulkan_convolution(const Matrix& input, const Tensor& norm_w, const Tensor& pw1_w,
+                        const Tensor& pw1_b, const Tensor& dw_w, const Tensor& dw_b,
+                        const Tensor& bn_mean, const Tensor& bn_var, const Tensor& bn_gain,
+                        const Tensor& bn_shift, const Tensor& pw2_w, const Tensor& pw2_b,
+                        Matrix& output) {
+    VkCtx& c = ctx();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    if (!c.selected) return false;
+    if (pw1_w.shape.size() != 2 || pw2_w.shape.size() != 2 || dw_w.shape.size() != 3) return false;
+    if (!init(c)) return false;
+    const int M = input.rows, H = input.cols;
+    const int WIDE = pw1_w.shape[0], KW = pw1_w.shape[1];
+    const int kernel = dw_w.shape[2];
+    if (KW != H || WIDE != 2 * H || pw2_w.shape[0] != H || pw2_w.shape[1] != WIDE) return false;
+    if (norm_w.data.size() != static_cast<std::size_t>(H) ||
+        pw1_b.data.size() != static_cast<std::size_t>(WIDE) ||
+        pw2_b.data.size() != static_cast<std::size_t>(H) ||
+        dw_w.data.size() != static_cast<std::size_t>(H) * kernel ||
+        dw_b.data.size() != static_cast<std::size_t>(H)) return false;
+    if (output.rows != M || output.cols != H) output = Matrix(M, H);
+
+    auto ensure = [&](DevBuf& b, std::size_t bytes) {
+        if (b.buf && b.bytes >= bytes) return true;
+        free_buf(c, b);
+        b = make_buf(c, bytes, nullptr);
+        return b.buf != nullptr;
+    };
+    auto get_weight_t = [&](const Tensor& w) -> const DevBuf* {
+        auto it = c.weights.find(&w);
+        if (it == c.weights.end() || it->second.bytes != w.data.size() * sizeof(float)) {
+            if (it != c.weights.end()) free_buf(c, it->second);
+            const int Nw = w.shape[0], Kw = w.shape[1];
+            std::vector<float> wt(w.data.size());
+            for (int n = 0; n < Nw; ++n)
+                for (int k = 0; k < Kw; ++k)
+                    wt[static_cast<std::size_t>(k) * Nw + n] = w.data[static_cast<std::size_t>(n) * Kw + k];
+            c.weights[&w] = make_buf_local(c, wt.size() * sizeof(float), wt.data());
+            it = c.weights.find(&w);
+        }
+        return it->second.buf ? &it->second : nullptr;
+    };
+    auto get_plain = [&](const Tensor& w) -> const DevBuf* {
+        auto it = c.plain_weights.find(&w);
+        if (it == c.plain_weights.end() || it->second.bytes != w.data.size() * sizeof(float)) {
+            if (it != c.plain_weights.end()) free_buf(c, it->second);
+            c.plain_weights[&w] = make_buf_local(c, w.data.size() * sizeof(float), w.data.data());
+            it = c.plain_weights.find(&w);
+        }
+        return it->second.buf ? &it->second : nullptr;
+    };
+    const DevBuf* w_norm = get_plain(norm_w);
+    const DevBuf* w_pw1 = get_weight_t(pw1_w);
+    const DevBuf* w_pw2 = get_weight_t(pw2_w);
+    if (!w_norm || !w_pw1 || !w_pw2) return false;
+
+    // Host-prepared per-call params (mirrors CPU convolution() tap transpose):
+    std::vector<float> tapw(static_cast<std::size_t>(kernel) * H);
+    for (int ch = 0; ch < H; ++ch)
+        for (int tap = 0; tap < kernel; ++tap)
+            tapw[static_cast<std::size_t>(tap) * H + ch] =
+                dw_w.data[static_cast<std::size_t>(ch) * kernel + tap];
+    std::vector<float> foldbias(H), bnscale(H);
+    for (int ch = 0; ch < H; ++ch) {
+        foldbias[ch] = dw_b.data[ch] - bn_mean.data[ch];
+        bnscale[ch] = bn_gain.data[ch] / std::sqrt(bn_var.data[ch] + 1e-5f);
+    }
+
+    const std::size_t in_bytes = input.data.size() * sizeof(float);
+    const std::size_t wide_bytes = static_cast<std::size_t>(M) * WIDE * sizeof(float);
+    if (!ensure(c.ff_in, in_bytes) || !ensure(c.ff_normed, in_bytes) ||
+        !ensure(c.cv_wide, wide_bytes) || !ensure(c.cv_sig, in_bytes) ||
+        !ensure(c.ff_down, in_bytes) ||
+        !ensure(c.cv_tapw, tapw.size() * sizeof(float)) ||
+        !ensure(c.cv_fold, static_cast<std::size_t>(H) * sizeof(float)) ||
+        !ensure(c.cv_scale, static_cast<std::size_t>(H) * sizeof(float)) ||
+        !ensure(c.cv_shift, static_cast<std::size_t>(H) * sizeof(float)) ||
+        !ensure(c.cv_bg, static_cast<std::size_t>(H) * sizeof(float)) ||
+        !ensure(c.cv_bu, static_cast<std::size_t>(H) * sizeof(float))) return false;
+    auto upload = [&](DevBuf& b, const float* src, std::size_t bytes) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, b.mem, 0, bytes, 0, &mapped) != VK_SUCCESS) return false;
+        std::memcpy(mapped, src, bytes);
+        vkUnmapMemory(c.dev, b.mem);
+        return true;
+    };
+    const float* bg_ptr = pw1_b.data.data();
+    const float* bu_ptr = pw1_b.data.data() + H;
+    if (!upload(c.ff_in, input.data.data(), in_bytes) ||
+        !upload(c.cv_tapw, tapw.data(), tapw.size() * sizeof(float)) ||
+        !upload(c.cv_fold, foldbias.data(), static_cast<std::size_t>(H) * sizeof(float)) ||
+        !upload(c.cv_scale, bnscale.data(), static_cast<std::size_t>(H) * sizeof(float)) ||
+        !upload(c.cv_shift, bn_shift.data.data(), static_cast<std::size_t>(H) * sizeof(float)) ||
+        !upload(c.cv_bg, bg_ptr, static_cast<std::size_t>(H) * sizeof(float)) ||
+        !upload(c.cv_bu, bu_ptr, static_cast<std::size_t>(H) * sizeof(float))) return false;
+
+    auto ensure_set = [&](VkDescriptorSet& set, VkDescriptorSetLayout dsl,
+                          const DevBuf* const* bufs, uint32_t n) {
+        if (!set) {
+            VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+            dai.descriptorPool = c.desc_pool;
+            dai.descriptorSetCount = 1;
+            dai.pSetLayouts = &dsl;
+            if (vkAllocateDescriptorSets(c.dev, &dai, &set) != VK_SUCCESS) return false;
+        }
+        VkWriteDescriptorSet writes[6]{};
+        VkDescriptorBufferInfo infos[6]{};
+        for (uint32_t i = 0; i < n; ++i) {
+            infos[i].buffer = bufs[i]->buf;
+            infos[i].offset = 0;
+            infos[i].range = VK_WHOLE_SIZE;
+            writes[i] = VkWriteDescriptorSet{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            writes[i].dstSet = set;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &infos[i];
+        }
+        vkUpdateDescriptorSets(c.dev, n, writes, 0, nullptr);
+        return true;
+    };
+    const DevBuf* norm_bufs[3] = {&c.ff_in, w_norm, &c.ff_normed};
+    const DevBuf* pw1_bufs[3] = {&c.ff_normed, w_pw1, &c.cv_wide};
+    const DevBuf* sig_bufs[4] = {&c.cv_wide, &c.cv_bg, &c.cv_bu, &c.cv_sig};
+    const DevBuf* dw_bufs[6] = {&c.cv_sig, &c.cv_tapw, &c.cv_fold, &c.cv_scale, &c.cv_shift, &c.ff_down};
+    const DevBuf* pw2_bufs[3] = {&c.ff_down, w_pw2, &c.ff_in};
+    if (!ensure_set(c.ds_norm, c.dsl_norm, norm_bufs, 3) ||
+        !ensure_set(c.ds_cv_gate, c.dsl, pw1_bufs, 3) ||
+        !ensure_set(c.ds_sig, c.dsl_sig, sig_bufs, 4) ||
+        !ensure_set(c.ds_dw, c.dsl_dw, dw_bufs, 6) ||
+        !ensure_set(c.ds_cv_down, c.dsl, pw2_bufs, 3)) return false;
+
+    if (!c.cmd) {
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.commandPool = c.pool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        if (vkAllocateCommandBuffers(c.dev, &cai, &c.cmd) != VK_SUCCESS) return false;
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(c.dev, &fi, nullptr, &c.fence) != VK_SUCCESS) return false;
+    }
+    bool ok = vkResetCommandBuffer(c.cmd, 0) == VK_SUCCESS;
+    if (ok) {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        vkBeginCommandBuffer(c.cmd, &bi);
+        auto barrier = [&]() {
+            VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(c.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        };
+        auto record_gemm = [&](VkDescriptorSet set, int outN, int Kdim) {
+            const char* kenv = std::getenv("NANO_VULKAN_KERNEL");
+            const std::string kmode = kenv ? kenv : "";
+            const bool rb = (kmode == "rb");
+            const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
+            const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
+                                    static_cast<uint32_t>(Kdim), 0};
+            vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+            const uint32_t tile = rb ? 64 : 16;
+            vkCmdDispatch(c.cmd, (outN + tile - 1) / tile, (M + tile - 1) / tile, 1);
+        };
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_norm);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_norm, 0, 1, &c.ds_norm, 0, nullptr);
+        const uint32_t npc[4] = {static_cast<uint32_t>(H), static_cast<uint32_t>(M), 0, 0};
+        vkCmdPushConstants(c.cmd, c.layout_norm, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(npc), npc);
+        vkCmdDispatch(c.cmd, static_cast<uint32_t>(M), 1, 1);
+        barrier();
+        record_gemm(c.ds_cv_gate, WIDE, KW);
+        barrier();
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_sig);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_sig, 0, 1, &c.ds_sig, 0, nullptr);
+        const uint32_t spc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(H), 0, 0};
+        vkCmdPushConstants(c.cmd, c.layout_sig, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), spc);
+        vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * H + 255) / 256, 1, 1);
+        barrier();
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_dw);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_dw, 0, 1, &c.ds_dw, 0, nullptr);
+        const uint32_t dpc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(H),
+                                 static_cast<uint32_t>(kernel), 0};
+        vkCmdPushConstants(c.cmd, c.layout_dw, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(dpc), dpc);
+        vkCmdDispatch(c.cmd, static_cast<uint32_t>(M), 1, 1);
+        barrier();
+        record_gemm(c.ds_cv_down, H, WIDE);
+        vkEndCommandBuffer(c.cmd);
+        vkResetFences(c.dev, 1, &c.fence);
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &c.cmd;
+        ok = vkQueueSubmit(c.queue, 1, &si, c.fence) == VK_SUCCESS &&
+             vkWaitForFences(c.dev, 1, &c.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+    }
+    if (ok) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, c.ff_in.mem, 0, in_bytes, 0, &mapped) == VK_SUCCESS) {
+            std::memcpy(output.data.data(), mapped, in_bytes);
+            vkUnmapMemory(c.dev, c.ff_in.mem);
+        } else {
+            ok = false;
+        }
+    }
+    if (!ok) return false;
+    for (int t = 0; t < output.rows; ++t)
+        for (int j = 0; j < output.cols; ++j) output.row(t)[j] += pw2_b.data[j];
     return true;
 }
 
