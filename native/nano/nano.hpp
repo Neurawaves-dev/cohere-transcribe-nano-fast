@@ -1,0 +1,112 @@
+#pragma once
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace nano {
+struct Matrix {
+    int rows, cols;
+    std::vector<float> data;
+    Matrix(int rows = 0, int cols = 0);
+    float* row(int i) { return data.data() + size_t(i) * cols; }
+    const float* row(int i) const { return data.data() + size_t(i) * cols; }
+};
+struct Tensor {
+    std::vector<int> shape;
+    std::vector<float> data;
+    bool resident = false;
+};
+class Model {
+public:
+    explicit Model(const std::string& directory);
+    const Tensor& get(const std::string& key) const;
+private:
+    std::unordered_map<std::string, Tensor> weights;
+};
+Matrix linear(const Matrix& x, const Tensor& weight, const Tensor* bias = nullptr);
+bool panel_gate_up_silu(const Matrix& x, const Tensor& wg, const Tensor& wu,
+                        const Tensor& bg, const Tensor& bu, Matrix& y);
+#ifdef NANO_CUDA
+// Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->
+// SiLU -> down GEMM with a single host round-trip per module.
+// Returns false when the CUDA backend is unavailable or shapes mismatch.
+bool cuda_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor& gate_w,
+                       const Tensor& up_w, const Tensor& gate_bias, const Tensor& up_bias,
+                       const Tensor& down_w, const Tensor& down_b, Matrix& output);
+// Device-resident encoder attention: norm -> QKV -> QK norm/RoPE ->
+// scores -> softmax -> output projection. One host round-trip per module.
+bool cuda_attention(const Matrix& input, const Tensor& norm_w, const Tensor& qw,
+                    const Tensor& kw, const Tensor& vw, const Tensor& qn_w, const Tensor& kn_w,
+                    const Tensor& out_w, const Tensor& out_b, const Matrix& cos, const Matrix& sin,
+                    Matrix& output);
+// Device-resident decoder continuation: KV caches uploaded once,
+// every token step runs on device, only token IDs cross to host.
+struct DevKvRef {
+    const Matrix* k;
+    const Matrix* v;
+};
+bool cuda_decode_continue(const Model& model, const std::vector<DevKvRef>& self_kv,
+                          const std::vector<DevKvRef>& cross_kv, const Matrix& cos_all,
+                          const Matrix& sin_all, int heads, int kv_heads, int dim, float eps,
+                          int initial_pos, int first_token, int max_steps, int eos_id,
+                          std::vector<int>& generated_out);
+// Device-resident subsampling frontend (mel conv -> depthwise stages ->
+// projections -> channel-major flatten -> output projection).
+bool cuda_pre_encode(const Matrix& mel, const Tensor& conv0_w, const Tensor& conv0_b,
+                     const Tensor& sd1_w, const Tensor& sd1_b, const Tensor& proj3_w,
+                     const Tensor& proj3_b, const Tensor& sd2_w, const Tensor& sd2_b,
+                     const Tensor& proj6_w, const Tensor& proj6_b, const Tensor& out_w,
+                     const Tensor& out_b, Matrix& output);
+// Combined device log-Mel + resident frontend: PCM -> log-Mel (cuFFT) ->
+// frontend stages -> resident encoder activation (no host round-trips).
+bool cuda_logmel_frontend_resident(const float* pcm, std::size_t pcm_n,
+                      const Tensor& window, const Tensor& filter,
+                      const Tensor& conv0_w, const Tensor& conv0_b,
+                      const Tensor& sd1_w, const Tensor& sd1_b,
+                      const Tensor& proj3_w, const Tensor& proj3_b,
+                      const Tensor& sd2_w, const Tensor& sd2_b,
+                      const Tensor& proj6_w, const Tensor& proj6_b,
+                      const Tensor& out_w, const Tensor& out_b,
+                      Matrix* mel_out, double* feature_s);
+// Device-resident encoder convolution module: norm -> pointwise1 ->
+// sigmoid GLU -> depthwise+BN+SiLU -> pointwise2.
+bool cuda_convolution(const Matrix& input, const Tensor& norm_w, const Tensor& pw1_w,
+                      const Tensor& pw1_b, const Tensor& dw_w, const Tensor& dw_b,
+                      const Tensor& bn_mean, const Tensor& bn_var, const Tensor& bn_gain,
+                      const Tensor& bn_shift, const Tensor& pw2_w, const Tensor& pw2_b,
+                      Matrix& output);
+// Device-resident encoder blocks: activation stays on device across all
+// subfunctions of a chunk (one H2D load, one D2H store; snapshots copy out).
+bool cuda_enc_load(const Matrix& input);
+bool cuda_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w,
+                           const Tensor& up_w, const Tensor& gate_bias, const Tensor& up_bias,
+                           const Tensor& down_w, const Tensor& down_b, float residual_scale);
+bool cuda_enc_attention(const Tensor& norm_w, const Tensor& qw,
+                        const Tensor& kw, const Tensor& vw, const Tensor& qn_w, const Tensor& kn_w,
+                        const Tensor& out_w, const Tensor& out_b, const Matrix& cos, const Matrix& sin);
+bool cuda_enc_convolution(const Tensor& norm_w, const Tensor& pw1_w,
+                          const Tensor& pw1_b, const Tensor& dw_w, const Tensor& dw_b,
+                          const Tensor& bn_mean, const Tensor& bn_var, const Tensor& bn_gain,
+                          const Tensor& bn_shift, const Tensor& pw2_w, const Tensor& pw2_b);
+bool cuda_enc_snapshot(Matrix& output);
+bool cuda_enc_final_norm(Matrix& output, const Tensor& norm_w);
+#endif
+struct Encoded { Matrix output, ctc_state, boundary_state; };
+struct AlignmentChunk { Matrix mel; Encoded encoded; };
+struct Word { std::string text; double start, end; };
+std::vector<Word> align_chunks(const Model&, const std::vector<AlignmentChunk>&,
+                              const std::string& model_dir, const std::string& text,
+                              const std::string& language, bool refine, std::string* alignment_error = nullptr);
+std::vector<float> read_audio(const std::string& path);
+Matrix features(const Model&, const std::vector<float>& pcm);
+Encoded encode(const Model&, const Matrix& mel, bool timing);
+// Device-resident combined log-Mel + encoder path over raw PCM; false when
+// unavailable/disabled (caller falls back to features() + encode()).
+bool encode_pcm_device(const Model&, const float* pcm, std::size_t pcm_n, bool timing,
+                       Matrix& mel_out, Encoded& encoded, double* feature_s);
+std::string decode(const Model&, const Matrix& encoder, const std::string& model_dir,
+                   const std::string& language, const std::string& mode, int max_new_tokens);
+std::vector<Word> align(const Model&, const Matrix& mel, const Encoded&,
+                        const std::string& model_dir, const std::string& text,
+                        const std::string& language, bool refine, std::string* alignment_error = nullptr);
+}

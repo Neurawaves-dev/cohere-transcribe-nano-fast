@@ -1,0 +1,55 @@
+{
+  "sample_id": "fr_fr-1765__row_000184",
+  "audio_sha256": "a12825e8fbf4db24341261f27f69e08d1497e1baa191c61442609d5cb5bb8d49",
+  "language": "fr",
+  "torch_version": "2.14.0+cpu",
+  "safetensors_version": "0.7.0",
+  "gate": {
+    "atol": 0.005,
+    "rtol": 0.0005,
+    "max_relative_rms": 0.0005,
+    "min_cosine": 0.999999
+  },
+  "stages": {
+    "mel": {
+      "shape": [
+        996,
+        128
+      ],
+      "passed": true,
+      "max_abs": 2.2649765014648438e-05,
+      "rms": 9.231847668529094e-07,
+      "relative_rms": 9.236538700614877e-07,
+      "cosine": 0.9999999999995735,
+      "elementwise_passed": true
+    },
+    "encoder": {
+      "shape": [
+        125,
+        768
+      ],
+      "passed": false,
+      "error": "nonfinite values in the native or reference matrix"
+    },
+    "ctc_state": {
+      "shape": [
+        125,
+        768
+      ],
+      "passed": false,
+      "error": "nonfinite values in the native or reference matrix"
+    },
+    "boundary_state": {
+      "shape": [
+        125,
+        768
+      ],
+      "passed": false,
+      "error": "nonfinite values in the native or reference matrix"
+    }
+  },
+  "native_transcript": "",
+  "reference_transcript": "Depuis la fondation d'Asunción en 1537, le Paraguay a réussi à conserver une grande partie de son caractère et de son identité autochtone.",
+  "transcript_match": false,
+  "passed": false
+}

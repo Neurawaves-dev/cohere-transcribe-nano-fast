@@ -1,0 +1,6 @@
+#pragma once
+namespace nano {
+constexpr char tensor_contract[] = R"nano(@TENSOR_CONTRACT@)nano";
+constexpr char model_contract[] = R"nano(@MODEL_CONTRACT@)nano";
+constexpr char processor_contract[] = R"nano(@PROCESSOR_CONTRACT@)nano";
+}

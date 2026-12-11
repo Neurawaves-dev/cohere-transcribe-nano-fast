@@ -1,0 +1,37 @@
+# Python environments and generated build output
+.venv/
+build/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+
+# Large local model and audio assets; keep configs, tokenizers, manifests, and
+# reference metadata available for source review.
+models/**/*.safetensors
+models/**/*.gguf
+models/**/tests/audio/
+**/.cache/
+*.incomplete
+
+# Locally staged prebuilt CrispASR release binaries and headers.
+third_party/crispasr-0.8.57-vulkan/
+
+# Runtime outputs and logs
+outputs/
+*.log
+
+# Pinned source checkout for the optional upstream reference.
+third_party/transformers-reference/
+
+# JavaScript/video tooling artifacts (regenerable; sources are tracked)
+node_modules/
+videos/
+videos/js/
+videos/new/frames/
+assets/readme-src/diagram.mp4
+assets/readme-src/still_*.png
+.hidden/

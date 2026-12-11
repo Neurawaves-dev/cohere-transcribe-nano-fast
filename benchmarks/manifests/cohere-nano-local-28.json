@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "created_date": "2026-12-08",
+  "corpus_id": "cohere-transcribe-2-nano-local-tests-28",
+  "description": "Hash-pinned local audio fixtures. Reference transcripts remain in the source samples.json.",
+  "model": "CohereLabs/cohere-transcribe-2.0-nano",
+  "audio_format": "WAV, 16 kHz mono",
+  "source_samples_json": "models/cohere-transcribe-2.0-nano/tests/samples.json",
+  "source_samples_json_bytes": 427175,
+  "source_samples_json_sha256": "d579d56fb44f8d6e8a2c2b7c4d7dc9f3908aaa51dc1a13ae18473ca28396a193",
+  "sample_count": 28,
+  "audio_hashes_verified_against_source_manifest": true,
+  "samples": [
+    {
+      "sample_id": "ar_eg-1672__row_000408",
+      "language": "ar",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/ar_eg-1672__row_000408.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "d5c8303190eba255f28bbcd7f2dcf2b952972975ab57e1ee4accd0a41e2bb3d7"
+    },
+    {
+      "sample_id": "ar_eg-1795__row_000336",
+      "language": "ar",
+      "duration_s": 24.68,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/ar_eg-1795__row_000336.wav",
+      "audio_bytes": 789804,
+      "audio_sha256": "c1ecf6ba3b0b2fff7742a256dd5a4e8e7e5562c49f159b003845ba71cfa0d4ba"
+    },
+    {
+      "sample_id": "de_de-1756__row_000453",
+      "language": "de",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/de_de-1756__row_000453.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "ed737ddb7c2da00db9d7a5ba56dc83294387d7652900b87d02812ba5770fda1c"
+    },
+    {
+      "sample_id": "de_de-1919__row_000298",
+      "language": "de",
+      "duration_s": 25.14,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/de_de-1919__row_000298.wav",
+      "audio_bytes": 804524,
+      "audio_sha256": "f53d0f3bb1cbf32cabe82d52607bf6b9091d0d0d6429ef6ac5f3beee673e55be"
+    },
+    {
+      "sample_id": "el_gr-1752__row_000511",
+      "language": "el",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/el_gr-1752__row_000511.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "68f350a61e5d8d5c5160203c99626f3901030c8ced19153843e44ff1667b3596"
+    },
+    {
+      "sample_id": "el_gr-1716__row_000235",
+      "language": "el",
+      "duration_s": 25.2,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/el_gr-1716__row_000235.wav",
+      "audio_bytes": 806444,
+      "audio_sha256": "c5e10441508bf52b3254a33bfa6ba56c09ea91035e8c7ff242afd5f1112ba53d"
+    },
+    {
+      "sample_id": "en_us-1671__row_000110",
+      "language": "en",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/en_us-1671__row_000110.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "5463a41f2bee3e2283d053153f07f411d9c81f6c80528781a53027400e180afb"
+    },
+    {
+      "sample_id": "en_us-1852__row_000300",
+      "language": "en",
+      "duration_s": 25.68,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/en_us-1852__row_000300.wav",
+      "audio_bytes": 821804,
+      "audio_sha256": "f9dbd1282c3e26246abb4b1e90c617fbfb2505561081b5acc872a2d698aa2039"
+    },
+    {
+      "sample_id": "es_419-1664__row_000265",
+      "language": "es",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/es_419-1664__row_000265.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "33eb8b3e3a0dc9c150a60e172b424efe92775544a4db7297991d606f7bea673c"
+    },
+    {
+      "sample_id": "es_419-1729__row_000047",
+      "language": "es",
+      "duration_s": 24.96,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/es_419-1729__row_000047.wav",
+      "audio_bytes": 798764,
+      "audio_sha256": "9ca157655ce559f7cef553ab3367a4755cefb81a5d38a142c55f405dcb5d4988"
+    },
+    {
+      "sample_id": "fr_fr-1765__row_000184",
+      "language": "fr",
+      "duration_s": 9.96,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/fr_fr-1765__row_000184.wav",
+      "audio_bytes": 318764,
+      "audio_sha256": "a12825e8fbf4db24341261f27f69e08d1497e1baa191c61442609d5cb5bb8d49"
+    },
+    {
+      "sample_id": "fr_fr-1735__row_000425",
+      "language": "fr",
+      "duration_s": 23.7,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/fr_fr-1735__row_000425.wav",
+      "audio_bytes": 758444,
+      "audio_sha256": "40a78fa80117196abcb6c616557381669826918ac567e995bead43f839f1dbf5"
+    },
+    {
+      "sample_id": "it_it-1694__row_000233",
+      "language": "it",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/it_it-1694__row_000233.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "5b4a623644498ce40795c8c2fc92567db90d31f5a2c66e4af5254967860931dc"
+    },
+    {
+      "sample_id": "it_it-1842__row_000443",
+      "language": "it",
+      "duration_s": 25.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/it_it-1842__row_000443.wav",
+      "audio_bytes": 800684,
+      "audio_sha256": "6ed7a9e0401047d5d326fffca6d015f60eceefb730a6c090f8b800d729778567"
+    },
+    {
+      "sample_id": "ja_jp-1744__row_000641",
+      "language": "ja",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/ja_jp-1744__row_000641.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "9c8102a292195b484d915d52adc708843777a27ed89f948431b396e401310004"
+    },
+    {
+      "sample_id": "ja_jp-1961__row_000592",
+      "language": "ja",
+      "duration_s": 24.72,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/ja_jp-1961__row_000592.wav",
+      "audio_bytes": 791084,
+      "audio_sha256": "cba6f10f122de2081e967752131890497163706d162bd60c55156b5094ebe995"
+    },
+    {
+      "sample_id": "ko_kr-1679__row_000071",
+      "language": "ko",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/ko_kr-1679__row_000071.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "e149b09d617316cbb525e2579bacb94e186ff732e54915af7fb42b64d22fed1e"
+    },
+    {
+      "sample_id": "ko_kr-1670__row_000138",
+      "language": "ko",
+      "duration_s": 25.8,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/ko_kr-1670__row_000138.wav",
+      "audio_bytes": 825644,
+      "audio_sha256": "4a5d8cf7075f74f90019db1e1dee20ab26febc8b9dc810beb8f632f74f1743ae"
+    },
+    {
+      "sample_id": "nl_nl-1689__row_000342",
+      "language": "nl",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/nl_nl-1689__row_000342.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "444c6125074df854274e6254b3ca7316ba735e8c536e4f90704bbe07c4e4b627"
+    },
+    {
+      "sample_id": "nl_nl-1937__row_000351",
+      "language": "nl",
+      "duration_s": 23.7,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/nl_nl-1937__row_000351.wav",
+      "audio_bytes": 758444,
+      "audio_sha256": "1c456de392a230d1e45aad9c8a3ae0d82295919aa55826f0d15f69d6b62f4816"
+    },
+    {
+      "sample_id": "pl_pl-1769__row_000040",
+      "language": "pl",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/pl_pl-1769__row_000040.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "7af1ffe28348316d1b165ddce304893f5d5e0949268fe68e8c2765f9c64bf0b2"
+    },
+    {
+      "sample_id": "pl_pl-1735__row_000378",
+      "language": "pl",
+      "duration_s": 24.48,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/pl_pl-1735__row_000378.wav",
+      "audio_bytes": 783404,
+      "audio_sha256": "8015f056f4ed1df7f2338f4aa33f397d473519890e35c62f78860c9d1bc6b305"
+    },
+    {
+      "sample_id": "pt_br-1797__row_000323",
+      "language": "pt",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/pt_br-1797__row_000323.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "e687695e38543f8c1f1bba354498164f2fcb0c502bca7e2957734165429e64d0"
+    },
+    {
+      "sample_id": "pt_br-1829__row_000739",
+      "language": "pt",
+      "duration_s": 25.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/pt_br-1829__row_000739.wav",
+      "audio_bytes": 800684,
+      "audio_sha256": "4db489a5d2f440faf6e6c86b5f0adc6ed706e7e3395a13b5ed29c261976a26e2"
+    },
+    {
+      "sample_id": "vi_vn-1675__row_000005",
+      "language": "vi",
+      "duration_s": 10.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/vi_vn-1675__row_000005.wav",
+      "audio_bytes": 320684,
+      "audio_sha256": "c53a5d0f12047eb53704301be76da3fd7b89c85cabdf099d1dd042567d337d06"
+    },
+    {
+      "sample_id": "vi_vn-1813__row_000347",
+      "language": "vi",
+      "duration_s": 25.08,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/vi_vn-1813__row_000347.wav",
+      "audio_bytes": 802604,
+      "audio_sha256": "677b0818440f745e31470cd769e1547921772959aa6de6ff4f8549d88ad41380"
+    },
+    {
+      "sample_id": "cmn_hans_cn-1972__row_000562",
+      "language": "zh",
+      "duration_s": 10.0,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/cmn_hans_cn-1972__row_000562.wav",
+      "audio_bytes": 320044,
+      "audio_sha256": "094b126d2768b1e7fa3d4c60cdb7b80befec5a5db99db3778c4fb4941178d2b1"
+    },
+    {
+      "sample_id": "cmn_hans_cn-1759__row_000709",
+      "language": "zh",
+      "duration_s": 25.02,
+      "audio_path": "models/cohere-transcribe-2.0-nano/tests/audio/cmn_hans_cn-1759__row_000709.wav",
+      "audio_bytes": 800684,
+      "audio_sha256": "ca730da966181d835e944d0bff60492a44ef476acb65445f1e4fa4baa21b5399"
+    }
+  ]
+}

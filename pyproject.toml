@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cohere-transcribe-nano-fast"
+version = "0.1.0"
+description = "Local CPU/GPU inference runner tuned for Cohere Transcribe 2 Nano"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "soundfile>=0.12"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.4", "transformers>=5.5", "accelerate>=1.0"]
+gpu = ["torch>=2.4", "transformers>=5.5", "accelerate>=1.0"]
+
+[project.scripts]
+cohere-nano-fast = "cohere_nano_fast.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

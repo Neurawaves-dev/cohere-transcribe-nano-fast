@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-08T22:10:31.924772+01:00",
+  "kernel": "6.18.63-3-MANJARO",
+  "git": "e46308cf8d672c3e6d74ae8e05ab90603dbfb324",
+  "reference_git": "4dd334ed329f1afe55fb9427d2293f72bb9704e6",
+  "local_tools_git": "17ea9222542b0d61756589e2055a7a409d017f10",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           39 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  12\nOn-line CPU(s) list:                     0-11\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz\nCPU family:                              6\nModel:                                   165\nThread(s) per core:                      2\nCore(s) per socket:                      6\nSocket(s):                               1\nStepping:                                2\nMicrocode version:                       0x100\nCPU(s) scaling MHz:                      88%\nCPU max MHz:                             5000.0000\nCPU min MHz:                             800.0000\nBogoMIPS:                                5202.65\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid mpx rdseed adx smap clflushopt intel_pt xsaveopt xsavec xgetbv1 xsaves dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp vnmi pku ospke md_clear flush_l1d arch_capabilities\nVirtualization:                          VT-x\nL1d cache:                               192 KiB (6 instances)\nL1i cache:                               192 KiB (6 instances)\nL2 cache:                                1.5 MiB (6 instances)\nL3 cache:                                12 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-11\nVulnerability Gather data sampling:      Mitigation; Microcode\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Mitigation; Aligned branch/return thunks\nVulnerability Itlb multihit:             KVM: Mitigation: Split huge pages\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Mitigation; Clear CPU buffers; SMT vulnerable\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Mitigation; Enhanced IBRS\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI SW loop, KVM SW loop\nVulnerability Srbds:                     Mitigation; Microcode\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Mitigation; IBPB before exit to userspace",
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "flags": {
+    "avx2": true,
+    "fma": true,
+    "avx_vnni": false,
+    "avx512f": false,
+    "f16c": true
+  },
+  "thread_governors": [
+    "powersave"
+  ],
+  "thermals_mC": {
+    "INT3400 Thermal": "20000",
+    "acpitz": "10000",
+    "B0D4": "100050",
+    "SEN4": "50",
+    "SEN2": "67050",
+    "x86_pkg_temp": "100000",
+    "pch_cometlake": "69000",
+    "SEN3": "44050"
+  },
+  "ac_online": "1",
+  "free_bytes": 8071200768,
+  "memory": "total        used        free      shared  buff/cache   available\nMem:     12298215424  3444649984  2579398656   523169792  7121866752  8853565440\nSwap:     4294963200  1957527552  2337435648",
+  "gpu": "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.",
+  "compilers": {
+    "g++": "g++ (GCC) 16.2.1 20260810",
+    "clang++": "clang version 23.1.5",
+    "rustc": "rustc 1.97.0-nightly (37d85e592 2026-04-28)",
+    "cmake": "cmake version 4.5.0"
+  },
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2026 NVIDIA Corporation\nBuilt on Tue_Sep_01_08:45:21_PDT_2026\nCuda compilation tools, release 13.4, V13.4.92\nBuild cuda_13.4.r13.4/compiler.38855100_0",
+  "libraries": {
+    "openblas": "0.3.34",
+    "sndfile": "1.2.2",
+    "fftw3f": "3.3.11",
+    "samplerate": "0.2.2",
+    "icu-uc": "78.3",
+    "vulkan": "1.4.363"
+  },
+  "assets": {
+    "models/cohere-transcribe-2.0-nano/config.json": {
+      "bytes": 1936,
+      "sha256": "257e3681520efc671c34dc065cb04efdb93cb0688ace7654ea2662e5ee506d95"
+    },
+    "models/cohere-transcribe-2.0-nano/generation_config.json": {
+      "bytes": 250,
+      "sha256": "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4"
+    },
+    "models/cohere-transcribe-2.0-nano/processor_config.json": {
+      "bytes": 1187,
+      "sha256": "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"
+    },
+    "models/cohere-transcribe-2.0-nano/special_tokens_map.json": {
+      "bytes": 4086,
+      "sha256": "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf"
+    },
+    "models/cohere-transcribe-2.0-nano/tokenizer.json": {
+      "bytes": 1816684,
+      "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"
+    },
+    "models/cohere-transcribe-2.0-nano/tokenizer_config.json": {
+      "bytes": 4238,
+      "sha256": "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3"
+    },
+    "models/cohere-transcribe-2.0-nano/model.safetensors": {
+      "bytes": 912147414,
+      "sha256": "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14"
+    },
+    "models/cohere-transcribe-2.0-nano/fp8_scales.safetensors": {
+      "bytes": 18552,
+      "sha256": "c9241910132bba4a35efcb6ec7e179f65612d5d4264157b91808810d5b32979e"
+    },
+    "models/cohere-transcribe-2.0-nano/alignment_tokenizer/tokenizer.json": {
+      "bytes": 1639617,
+      "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+    },
+    "models/cohere-transcribe-2.0-nano/tests/samples.json": {
+      "bytes": 427175,
+      "sha256": "d579d56fb44f8d6e8a2c2b7c4d7dc9f3908aaa51dc1a13ae18473ca28396a193"
+    },
+    "benchmarks/manifests/cohere-nano-local-28.json": {
+      "bytes": 9701,
+      "sha256": "2b6f4fa6ec03eb240d8294fa2e085451f64602e8ff9aa11eb9e13ae2578d96f7"
+    },
+    "models/cohere-transcribe-2-nano-crispasr-q8_0/cohere-transcribe-2-nano-q8_0.gguf": {
+      "bytes": 504498240,
+      "sha256": "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037"
+    },
+    "third_party/crispasr-0.8.57-vulkan/app/crispasr": {
+      "bytes": 77741016,
+      "sha256": "5c9ccc5196550de05ba005b2d87367b56a0c47c26849c54d473de972d34a4544"
+    }
+  }
+}
