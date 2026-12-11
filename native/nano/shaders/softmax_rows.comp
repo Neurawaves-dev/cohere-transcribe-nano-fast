@@ -1,0 +1,30 @@
+#version 450
+layout(local_size_x = 256, local_size_y = 1) in;
+layout(std430, binding = 0) buffer S { float s[]; };
+layout(push_constant) uniform PC { uint rows; uint cols; uint pad0; uint pad1; } pc;
+shared float red[256];
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (row >= pc.rows) return;
+    uint lid = gl_LocalInvocationID.x;
+    uint base = row * pc.cols;
+    float m = -1e30;
+    for (uint i = lid; i < pc.cols; i += 256u) m = max(m, s[base + i]);
+    red[lid] = m;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (lid < stride) red[lid] = max(red[lid], red[lid + stride]);
+        barrier();
+    }
+    float mx = red[0];
+    float sum = 0.0;
+    for (uint i = lid; i < pc.cols; i += 256u) { float e = exp(s[base + i] - mx); s[base + i] = e; sum += e; }
+    red[lid] = sum;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (lid < stride) red[lid] += red[lid + stride];
+        barrier();
+    }
+    float inv = 1.0 / red[0];
+    for (uint i = lid; i < pc.cols; i += 256u) s[base + i] *= inv;
+}

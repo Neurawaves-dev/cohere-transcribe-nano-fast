@@ -1,0 +1,21 @@
+#version 450
+layout(local_size_x = 256, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer SRC { float s[]; };
+layout(std430, binding = 1) writeonly buffer DST { float d[]; };
+layout(push_constant) uniform PC { uint rows; uint heads; uint headdim; uint mode; } pc;
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    uint total = pc.rows * pc.heads * pc.headdim;
+    if (idx >= total) return;
+    uint hd = pc.headdim;
+    uint dd = idx % hd;
+    uint tmp = idx / hd;
+    uint t = tmp % pc.rows;
+    uint h = tmp / pc.rows;
+    uint stride = pc.heads * hd;
+    if (pc.mode == 0u) {
+        d[idx] = s[t * stride + h * hd + dd];
+    } else {
+        d[t * stride + h * hd + dd] = s[idx];
+    }
+}

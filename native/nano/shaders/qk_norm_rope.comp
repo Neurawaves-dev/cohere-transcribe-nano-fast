@@ -1,0 +1,47 @@
+#version 450
+layout(local_size_x = 128, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };
+layout(std430, binding = 1) readonly buffer W { float w[]; };
+layout(std430, binding = 2) readonly buffer COS { float c[]; };
+layout(std430, binding = 3) readonly buffer SIN { float s[]; };
+layout(std430, binding = 4) writeonly buffer O { float o[]; };
+layout(push_constant) uniform PC { uint rows; uint heads; uint headdim; uint mode; } pc;
+shared float vals[96];
+shared float red[128];
+shared float scale_sh;
+void main() {
+    uint wg = gl_WorkGroupID.x;
+    if (wg >= pc.rows * pc.heads) return;
+    uint h = wg % pc.heads;
+    uint t = wg / pc.heads;
+    uint lid = gl_LocalInvocationID.x;
+    uint halfW = pc.headdim / 2u;
+    uint base = t * pc.heads * pc.headdim + h * pc.headdim;
+    float v = 0.0;
+    if (lid < pc.headdim) { v = x[base + lid]; vals[lid] = v; }
+    float ss = v * v;
+    red[lid] = ss;
+    barrier();
+    for (uint stride = 64u; stride > 0u; stride >>= 1u) {
+        if (lid < stride) red[lid] += red[lid + stride];
+        barrier();
+    }
+    if (lid == 0u) scale_sh = inversesqrt(red[0] / float(pc.headdim) + 2.44140625e-10);
+    barrier();
+    if (lid < halfW) {
+        float v0 = vals[lid] * scale_sh * w[lid];
+        float v1 = vals[lid + halfW] * scale_sh * w[lid + halfW];
+        float co = c[t * halfW + lid];
+        float si = s[t * halfW + lid];
+        float o0 = v0 * co - v1 * si;
+        float o1 = v1 * co + v0 * si;
+        if (pc.mode == 0u) {
+            float asc = 0.10206207258438218; // 1/sqrt(96) fused Q scale
+            o[h * pc.rows * pc.headdim + t * pc.headdim + lid] = o0 * asc;
+            o[h * pc.rows * pc.headdim + t * pc.headdim + lid + halfW] = o1 * asc;
+        } else {
+            o[h * pc.headdim * pc.rows + lid * pc.rows + t] = o0;
+            o[h * pc.headdim * pc.rows + (lid + halfW) * pc.rows + t] = o1;
+        }
+    }
+}
