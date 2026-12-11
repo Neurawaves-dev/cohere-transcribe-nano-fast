@@ -5,13 +5,21 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import hashlib
 import json
+import math
 from pathlib import Path
 import platform
+import re
 import resource
+import statistics
 import subprocess
 import sys
 import time
+import unicodedata
+import wave
+
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,9 +30,150 @@ MANIFESTS = {
 }
 MODEL = ROOT / "models/cohere-transcribe-2.0-nano"
 
-sys.path.insert(0, str(SYNTHETIC))
-from run_runtime_benchmark import cpu_name, read_pcm, score, sha256
-from score_timestamp_reference import one_run
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def normalize(text: str, language: str) -> str:
+    text = unicodedata.normalize("NFKC", text).casefold()
+    if language == "ar":
+        text = text.replace("ـ", "")
+        text = text.translate(str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي"}))
+    cleaned = []
+    for char in text:
+        category = unicodedata.category(char)
+        if category.startswith("M"):
+            continue
+        cleaned.append(" " if category.startswith("P") or category.startswith("S") else char)
+    return re.sub(r"\s+", " ", "".join(cleaned)).strip()
+
+
+def edit_distance(reference: list, hypothesis: list) -> int:
+    if len(reference) < len(hypothesis):
+        reference, hypothesis = hypothesis, reference
+    previous = list(range(len(hypothesis) + 1))
+    for i, ref_item in enumerate(reference, 1):
+        current = [i]
+        for j, hyp_item in enumerate(hypothesis, 1):
+            current.append(min(
+                current[-1] + 1,
+                previous[j] + 1,
+                previous[j - 1] + (ref_item != hyp_item),
+            ))
+        previous = current
+    return previous[-1]
+
+
+def score(reference: str, hypothesis: str, language: str) -> dict:
+    ref = normalize(reference, language)
+    hyp = normalize(hypothesis, language)
+    ref_words, hyp_words = ref.split(), hyp.split()
+    ref_chars, hyp_chars = list(ref), list(hyp)
+    word_errors = edit_distance(ref_words, hyp_words)
+    char_errors = edit_distance(ref_chars, hyp_chars)
+    return {
+        "wer": word_errors / max(len(ref_words), 1),
+        "cer": char_errors / max(len(ref_chars), 1),
+        "word_errors": word_errors,
+        "reference_words": len(ref_words),
+        "char_errors": char_errors,
+        "reference_chars": len(ref_chars),
+    }
+
+
+def read_pcm(path: Path) -> tuple[np.ndarray, float]:
+    with wave.open(str(path), "rb") as audio:
+        if (audio.getnchannels(), audio.getframerate(), audio.getsampwidth()) != (1, 16000, 2):
+            raise ValueError(f"Expected mono 16 kHz PCM16 WAV: {path}")
+        frames = audio.readframes(audio.getnframes())
+        pcm = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+        return pcm, len(pcm) / 16000.0
+
+
+def cpu_name() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.lower().startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def token(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).casefold()
+    chars = []
+    for char in text:
+        category = unicodedata.category(char)
+        chars.append(" " if category.startswith("P") or category.startswith("S") else char)
+    return " ".join("".join(chars).split())
+
+
+def align(reference: list[str], hypothesis: list[str]) -> tuple[int, list[tuple[int, int]]]:
+    rows, cols = len(reference) + 1, len(hypothesis) + 1
+    cost = [[0] * cols for _ in range(rows)]
+    for i in range(rows):
+        cost[i][0] = i
+    for j in range(cols):
+        cost[0][j] = j
+    for i in range(1, rows):
+        for j in range(1, cols):
+            cost[i][j] = min(
+                cost[i - 1][j] + 1,
+                cost[i][j - 1] + 1,
+                cost[i - 1][j - 1] + (reference[i - 1] != hypothesis[j - 1]),
+            )
+    matches = []
+    i, j = len(reference), len(hypothesis)
+    while i or j:
+        if i and j and reference[i - 1] == hypothesis[j - 1] and cost[i][j] == cost[i - 1][j - 1]:
+            matches.append((i - 1, j - 1))
+            i -= 1
+            j -= 1
+        elif i and j and cost[i][j] == cost[i - 1][j - 1] + 1:
+            i -= 1
+            j -= 1
+        elif i and cost[i][j] == cost[i - 1][j] + 1:
+            i -= 1
+        else:
+            j -= 1
+    matches.reverse()
+    return cost[-1][-1], matches
+
+
+def one_run(reference_segments: list[dict], hypothesis_words: list[dict]) -> dict:
+    ref_tokens = [token(word["text"]) for word in reference_segments]
+    hyp_tokens = [token(word["text"]) for word in hypothesis_words]
+    edits, matches = align(ref_tokens, hyp_tokens)
+    errors_start, errors_end = [], []
+    words_within = {80: 0, 160: 0}
+    for ri, hi in matches:
+        ref, hyp = reference_segments[ri], hypothesis_words[hi]
+        start_error = abs(float(ref["start"]) - float(hyp["start_seconds"])) * 1000
+        end_error = abs(float(ref["end"]) - float(hyp["end_seconds"])) * 1000
+        errors_start.append(start_error)
+        errors_end.append(end_error)
+        for threshold in words_within:
+            words_within[threshold] += start_error <= threshold + 1e-6 and end_error <= threshold + 1e-6
+    boundary_errors = errors_start + errors_end
+    count = len(matches)
+    return {
+        "reference_words": len(ref_tokens),
+        "hypothesis_words": len(hyp_tokens),
+        "matched_words": count,
+        "word_error_rate": edits / max(1, len(ref_tokens)),
+        "median_abs_start_error_ms": statistics.median(errors_start) if errors_start else None,
+        "median_abs_end_error_ms": statistics.median(errors_end) if errors_end else None,
+        "mean_abs_boundary_error_ms": statistics.mean(boundary_errors) if boundary_errors else None,
+        "median_abs_boundary_error_ms": statistics.median(boundary_errors) if boundary_errors else None,
+        "p95_abs_boundary_error_ms": sorted(boundary_errors)[math.ceil(0.95 * len(boundary_errors)) - 1] if boundary_errors else None,
+        "matched_words_both_boundaries_within_80ms": words_within[80] / max(1, count),
+        "matched_words_both_boundaries_within_160ms": words_within[160] / max(1, count),
+    }
 
 
 @dataclass(frozen=True)
