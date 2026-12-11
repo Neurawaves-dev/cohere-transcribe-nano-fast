@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,10 @@
 #include "shaders/bias_silu_mul_spv.h"
 #include "shaders/sigmoid_mul_spv.h"
 #include "shaders/depthwise_bn_spv.h"
+#include "shaders/qk_norm_rope_spv.h"
+#include "shaders/softmax_rows_spv.h"
+#include "shaders/copy_strided_spv.h"
+#include "shaders/gemv_i8_spv.h"
 
 namespace nano {
 namespace {
@@ -26,6 +31,12 @@ struct DevBuf {
     VkBuffer buf = nullptr;
     VkDeviceMemory mem = nullptr;
     std::size_t bytes = 0;
+};
+
+struct GemvWeight {
+    DevBuf w8;
+    DevBuf scales;
+    int rows = 0, cols = 0;
 };
 
 struct VkCtx {
@@ -52,6 +63,22 @@ struct VkCtx {
     VkDescriptorSet ds_norm = nullptr, ds_gate = nullptr, ds_up = nullptr,
                     ds_down = nullptr, ds_silu = nullptr;
     std::unordered_map<const Tensor*, DevBuf> plain_weights;  // 1D weights (norm)
+    VkDescriptorSetLayout dsl_rope = nullptr, dsl_soft = nullptr, dsl_copy = nullptr;
+    VkPipelineLayout layout_rope = nullptr, layout_soft = nullptr, layout_copy = nullptr;
+    VkPipeline pipe_rope = nullptr, pipe_soft = nullptr, pipe_copy = nullptr;
+    DevBuf att_q, att_k, att_v, att_qh, att_kt, att_vh, att_scores, att_av, att_out768, att_cos, att_sin;
+    VkDescriptorSet ds_att_q = nullptr, ds_att_k = nullptr, ds_att_v = nullptr,
+                    ds_rope_q = nullptr, ds_rope_k = nullptr, ds_cp_v = nullptr, ds_cp_out = nullptr,
+                    ds_soft = nullptr, ds_att_out = nullptr;
+    VkDescriptorSet ds_scores[8] = {};
+    VkDescriptorSet ds_av[8] = {};
+    int cos_cached_rows = -1;
+    VkDescriptorSetLayout dsl_gemv = nullptr;
+    VkPipelineLayout layout_gemv = nullptr;
+    VkPipeline pipe_gemv = nullptr;
+    DevBuf gemv_bias;
+    VkDescriptorSet ds_gemv = nullptr;
+    std::unordered_map<const Tensor*, GemvWeight> gemv_weights;
     VkDescriptorSetLayout dsl_sig = nullptr, dsl_dw = nullptr;
     VkPipelineLayout layout_sig = nullptr, layout_dw = nullptr;
     VkPipeline pipe_sig = nullptr, pipe_dw = nullptr;
@@ -349,9 +376,167 @@ bool init(VkCtx& c) {
         if (!make_dsl(6, &c.dsl_dw) || !make_layout(c.dsl_dw, &c.layout_dw)) return fail();
         c.pipe_dw = make_pipeline(c, kDepthwiseBnSpv, sizeof(kDepthwiseBnSpv), c.layout_dw);
         if (!c.pipe_dw) return fail();
+        if (!make_dsl(5, &c.dsl_rope) || !make_layout(c.dsl_rope, &c.layout_rope)) return fail();
+        c.pipe_rope = make_pipeline(c, kQkNormRopeSpv, sizeof(kQkNormRopeSpv), c.layout_rope);
+        if (!c.pipe_rope) return fail();
+        if (!make_dsl(1, &c.dsl_soft) || !make_layout(c.dsl_soft, &c.layout_soft)) return fail();
+        c.pipe_soft = make_pipeline(c, kSoftmaxRowsSpv, sizeof(kSoftmaxRowsSpv), c.layout_soft);
+        if (!c.pipe_soft) return fail();
+        if (!make_dsl(2, &c.dsl_copy) || !make_layout(c.dsl_copy, &c.layout_copy)) return fail();
+        c.pipe_copy = make_pipeline(c, kCopyStridedSpv, sizeof(kCopyStridedSpv), c.layout_copy);
+        if (!c.pipe_copy) return fail();
+        if (!make_dsl(5, &c.dsl_gemv) || !make_layout(c.dsl_gemv, &c.layout_gemv)) return fail();
+        c.pipe_gemv = make_pipeline(c, kGemvI8Spv, sizeof(kGemvI8Spv), c.layout_gemv);
+        if (!c.pipe_gemv) return fail();
     }
     c.ready = true;
     return true;
+}
+
+// Int8 group-64 GEMV for single-token decoding (E38/E40 analog):
+// one 256-thread workgroup per output row, packed-uint32 weights unpacked
+// on the fly, per-group scales, optional bias. Caller holds c.mutex and
+// has already run init().
+bool gemv_i8(VkCtx& c, const Matrix& x, const Tensor& w, const Tensor* bias, Matrix& y) {
+    const int rows = w.shape[0], K = w.shape[1];
+    if (rows <= 0 || K % 64 != 0 || x.cols != K || y.rows != 1 || y.cols != rows) return false;
+    const int groups = K / 64;
+    const int words_per_row = K / 4;
+    auto it = c.gemv_weights.find(&w);
+    if (it == c.gemv_weights.end() || it->second.rows != rows || it->second.cols != K) {
+        if (it != c.gemv_weights.end()) {
+            free_buf(c, it->second.w8);
+            free_buf(c, it->second.scales);
+        }
+        GemvWeight gw;
+        gw.rows = rows; gw.cols = K;
+        std::vector<uint32_t> packed(static_cast<std::size_t>(rows) * words_per_row, 0);
+        std::vector<float> scales(static_cast<std::size_t>(rows) * groups, 1.0f);
+        for (int r = 0; r < rows; ++r) {
+            const float* rowp = w.data.data() + static_cast<std::size_t>(r) * K;
+            for (int g = 0; g < groups; ++g) {
+                const int begin = g * 64;
+                float maxabs = 0.0f;
+                for (int k = begin; k < begin + 64; ++k) maxabs = std::max(maxabs, std::fabs(rowp[k]));
+                float scale = maxabs > 0.0f ? maxabs / 127.0f : 1.0f;
+                if (maxabs > 0.0f) {
+                    double best_mse = -1.0;
+                    for (const float factor : {1.0f, 0.9f, 0.8f, 0.7f, 0.6f}) {
+                        const float trial_scale = scale * factor;
+                        const float inverse_trial = 1.0f / trial_scale;
+                        double mse = 0.0;
+                        for (int k = begin; k < begin + 64; ++k) {
+                            const long v = std::clamp(std::lround(rowp[k] * inverse_trial), -127L, 127L);
+                            const double err = static_cast<double>(rowp[k]) - static_cast<double>(v) * trial_scale;
+                            mse += err * err;
+                        }
+                        if (best_mse < 0.0 || mse < best_mse) { best_mse = mse; scale = trial_scale; }
+                    }
+                }
+                scales[static_cast<std::size_t>(r) * groups + g] = scale;
+                const float inverse = 1.0f / scale;
+                for (int kk = 0; kk < 64; kk += 4) {
+                    uint32_t word = 0;
+                    for (int b = 0; b < 4; ++b) {
+                        const long v = std::clamp(std::lround(rowp[begin + kk + b] * inverse), -127L, 127L);
+                        word |= static_cast<uint32_t>(static_cast<uint8_t>(v & 0xFF)) << (8 * b);
+                    }
+                    packed[static_cast<std::size_t>(r) * words_per_row + (begin + kk) / 4] = word;
+                }
+            }
+        }
+        gw.w8 = make_buf_local(c, packed.size() * sizeof(uint32_t), packed.data());
+        gw.scales = make_buf_local(c, scales.size() * sizeof(float), scales.data());
+        if (!gw.w8.buf || !gw.scales.buf) {
+            free_buf(c, gw.w8); free_buf(c, gw.scales);
+            return false;
+        }
+        c.gemv_weights[&w] = gw;
+        it = c.gemv_weights.find(&w);
+    }
+    const GemvWeight& gw = it->second;
+    auto ensure = [&](DevBuf& b, std::size_t bytes) {
+        if (b.buf && b.bytes >= bytes) return true;
+        free_buf(c, b);
+        b = make_buf(c, bytes, nullptr);
+        return b.buf != nullptr;
+    };
+    const std::size_t xbytes = x.data.size() * sizeof(float);
+    const std::size_t bbytes = static_cast<std::size_t>(rows) * sizeof(float);
+    if (!ensure(c.actA, xbytes) || !ensure(c.gemv_bias, bbytes)) return false;
+    {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, c.actA.mem, 0, xbytes, 0, &mapped) != VK_SUCCESS) return false;
+        std::memcpy(mapped, x.data.data(), xbytes);
+        vkUnmapMemory(c.dev, c.actA.mem);
+        if (vkMapMemory(c.dev, c.gemv_bias.mem, 0, bbytes, 0, &mapped) != VK_SUCCESS) return false;
+        if (bias) std::memcpy(mapped, bias->data.data(), bbytes);
+        else std::memset(mapped, 0, bbytes);
+        vkUnmapMemory(c.dev, c.gemv_bias.mem);
+    }
+    if (!c.ds_gemv) {
+        VkDescriptorSetLayout one = c.dsl_gemv;
+        VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        dai.descriptorPool = c.desc_pool;
+        dai.descriptorSetCount = 1;
+        dai.pSetLayouts = &one;
+        if (vkAllocateDescriptorSets(c.dev, &dai, &c.ds_gemv) != VK_SUCCESS) return false;
+    }
+    {
+        const DevBuf* bufs[5] = {&gw.w8, &gw.scales, &c.actA, &c.gemv_bias, &c.actC};
+        if (!ensure(c.actC, bbytes)) return false;
+        VkWriteDescriptorSet writes[5]{};
+        VkDescriptorBufferInfo infos[5]{};
+        for (uint32_t i = 0; i < 5; ++i) {
+            infos[i].buffer = bufs[i]->buf;
+            infos[i].offset = 0;
+            infos[i].range = VK_WHOLE_SIZE;
+            writes[i] = VkWriteDescriptorSet{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            writes[i].dstSet = c.ds_gemv;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &infos[i];
+        }
+        vkUpdateDescriptorSets(c.dev, 5, writes, 0, nullptr);
+    }
+    if (!c.cmd) {
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.commandPool = c.pool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        if (vkAllocateCommandBuffers(c.dev, &cai, &c.cmd) != VK_SUCCESS) return false;
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(c.dev, &fi, nullptr, &c.fence) != VK_SUCCESS) return false;
+    }
+    bool ok = vkResetCommandBuffer(c.cmd, 0) == VK_SUCCESS;
+    if (ok) {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        vkBeginCommandBuffer(c.cmd, &bi);
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_gemv);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_gemv, 0, 1, &c.ds_gemv, 0, nullptr);
+        const uint32_t pc[4] = {static_cast<uint32_t>(K), static_cast<uint32_t>(groups),
+                                static_cast<uint32_t>(words_per_row), 0};
+        vkCmdPushConstants(c.cmd, c.layout_gemv, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+        vkCmdDispatch(c.cmd, static_cast<uint32_t>(rows), 1, 1);
+        vkEndCommandBuffer(c.cmd);
+        vkResetFences(c.dev, 1, &c.fence);
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &c.cmd;
+        ok = vkQueueSubmit(c.queue, 1, &si, c.fence) == VK_SUCCESS &&
+             vkWaitForFences(c.dev, 1, &c.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+    }
+    if (ok) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, c.actC.mem, 0, bbytes, 0, &mapped) == VK_SUCCESS) {
+            std::memcpy(y.data.data(), mapped, bbytes);
+            vkUnmapMemory(c.dev, c.actC.mem);
+        } else {
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 }  // namespace
@@ -371,8 +556,10 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
     VkCtx& c = ctx();
     std::lock_guard<std::mutex> lock(c.mutex);
     if (!c.selected) return false;
-    if (x.rows < 8 || w.shape.size() != 2) return false;
+    if (w.shape.size() != 2) return false;
     if (!init(c)) return false;
+    if (x.rows == 1 && w.shape[1] >= 1024 && w.shape[1] % 64 == 0) return gemv_i8(c, x, w, bias, y);
+    if (x.rows < 8) return false;
     const int M = x.rows, N = w.shape[0], K = w.shape[1];
     if (y.rows != M || y.cols != N) return false;
     // Transposed weight cache [K][N] in device-local memory (E36-style layout):
@@ -872,6 +1059,258 @@ bool vulkan_convolution(const Matrix& input, const Tensor& norm_w, const Tensor&
     if (!ok) return false;
     for (int t = 0; t < output.rows; ++t)
         for (int j = 0; j < output.cols; ++j) output.row(t)[j] += pw2_b.data[j];
+    return true;
+}
+
+
+bool vulkan_attention(const Matrix& input, const Tensor& norm_w, const Tensor& qw,
+                      const Tensor& kw, const Tensor& vw, const Tensor& qn_w, const Tensor& kn_w,
+                      const Tensor& out_w, const Tensor& out_b, const Matrix& cos, const Matrix& sin,
+                      Matrix& output) {
+    VkCtx& c = ctx();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    if (!c.selected) return false;
+    if (qw.shape.size() != 2 || kw.shape != qw.shape || vw.shape != qw.shape || out_w.shape != qw.shape) return false;
+    if (!init(c)) return false;
+    const int M = input.rows, H = input.cols;
+    const int heads = 8;
+    if (H % heads != 0) return false;
+    const int hd = H / heads;
+    if (hd > 96) return false;  // rope shader shared tile is sized for <=96
+    if (qw.shape[0] != H || qw.shape[1] != H) return false;
+    if (cos.rows < M || sin.rows < M || cos.cols < hd / 2 || sin.cols < hd / 2) return false;
+    if (norm_w.data.size() != static_cast<std::size_t>(H) ||
+        qn_w.data.size() != static_cast<std::size_t>(hd) ||
+        kn_w.data.size() != static_cast<std::size_t>(hd) ||
+        out_b.data.size() != static_cast<std::size_t>(H)) return false;
+    if (output.rows != M || output.cols != H) output = Matrix(M, H);
+
+    auto ensure = [&](DevBuf& b, std::size_t bytes) {
+        if (b.buf && b.bytes >= bytes) return true;
+        free_buf(c, b);
+        b = make_buf(c, bytes, nullptr);
+        return b.buf != nullptr;
+    };
+    auto get_weight_t = [&](const Tensor& w) -> const DevBuf* {
+        auto it = c.weights.find(&w);
+        if (it == c.weights.end() || it->second.bytes != w.data.size() * sizeof(float)) {
+            if (it != c.weights.end()) free_buf(c, it->second);
+            const int Nw = w.shape[0], Kw = w.shape[1];
+            std::vector<float> wt(w.data.size());
+            for (int n = 0; n < Nw; ++n)
+                for (int k = 0; k < Kw; ++k)
+                    wt[static_cast<std::size_t>(k) * Nw + n] = w.data[static_cast<std::size_t>(n) * Kw + k];
+            c.weights[&w] = make_buf_local(c, wt.size() * sizeof(float), wt.data());
+            it = c.weights.find(&w);
+        }
+        return it->second.buf ? &it->second : nullptr;
+    };
+    auto get_plain = [&](const Tensor& w) -> const DevBuf* {
+        auto it = c.plain_weights.find(&w);
+        if (it == c.plain_weights.end() || it->second.bytes != w.data.size() * sizeof(float)) {
+            if (it != c.plain_weights.end()) free_buf(c, it->second);
+            c.plain_weights[&w] = make_buf_local(c, w.data.size() * sizeof(float), w.data.data());
+            it = c.plain_weights.find(&w);
+        }
+        return it->second.buf ? &it->second : nullptr;
+    };
+    const DevBuf* w_norm = get_plain(norm_w);
+    const DevBuf* w_qn = get_plain(qn_w);
+    const DevBuf* w_kn = get_plain(kn_w);
+    const DevBuf* w_q = get_weight_t(qw);
+    const DevBuf* w_k = get_weight_t(kw);
+    const DevBuf* w_v = get_weight_t(vw);
+    const DevBuf* w_out = get_weight_t(out_w);
+    if (!w_norm || !w_qn || !w_kn || !w_q || !w_k || !w_v || !w_out) return false;
+
+    const std::size_t in_bytes = static_cast<std::size_t>(M) * H * sizeof(float);
+    const std::size_t scores_bytes = static_cast<std::size_t>(heads) * M * M * sizeof(float);
+    const std::size_t cos_bytes = static_cast<std::size_t>(M) * (hd / 2) * sizeof(float);
+    if (!ensure(c.ff_in, in_bytes) || !ensure(c.ff_normed, in_bytes) ||
+        !ensure(c.att_q, in_bytes) || !ensure(c.att_k, in_bytes) || !ensure(c.att_v, in_bytes) ||
+        !ensure(c.att_qh, in_bytes) || !ensure(c.att_kt, in_bytes) || !ensure(c.att_vh, in_bytes) ||
+        !ensure(c.att_av, in_bytes) || !ensure(c.att_out768, in_bytes) ||
+        !ensure(c.ff_down, in_bytes) || !ensure(c.att_scores, scores_bytes) ||
+        !ensure(c.att_cos, cos_bytes) || !ensure(c.att_sin, cos_bytes)) return false;
+    auto upload = [&](DevBuf& b, const float* src, std::size_t bytes) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, b.mem, 0, bytes, 0, &mapped) != VK_SUCCESS) return false;
+        std::memcpy(mapped, src, bytes);
+        vkUnmapMemory(c.dev, b.mem);
+        return true;
+    };
+    if (!upload(c.ff_in, input.data.data(), in_bytes)) return false;
+    if (c.cos_cached_rows != M) {
+        if (!upload(c.att_cos, cos.data.data(), cos_bytes) ||
+            !upload(c.att_sin, sin.data.data(), cos_bytes)) return false;
+        c.cos_cached_rows = M;
+    }
+
+    auto ensure_set = [&](VkDescriptorSet& set, VkDescriptorSetLayout dsl,
+                          const DevBuf* const* bufs, const std::size_t* offsets, uint32_t n) {
+        if (!set) {
+            VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+            dai.descriptorPool = c.desc_pool;
+            dai.descriptorSetCount = 1;
+            dai.pSetLayouts = &dsl;
+            if (vkAllocateDescriptorSets(c.dev, &dai, &set) != VK_SUCCESS) return false;
+        }
+        VkWriteDescriptorSet writes[6]{};
+        VkDescriptorBufferInfo infos[6]{};
+        for (uint32_t i = 0; i < n; ++i) {
+            infos[i].buffer = bufs[i]->buf;
+            infos[i].offset = offsets ? offsets[i] : 0;
+            infos[i].range = VK_WHOLE_SIZE;
+            writes[i] = VkWriteDescriptorSet{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            writes[i].dstSet = set;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &infos[i];
+        }
+        vkUpdateDescriptorSets(c.dev, n, writes, 0, nullptr);
+        return true;
+    };
+    const DevBuf* norm_bufs[3] = {&c.ff_in, w_norm, &c.ff_normed};
+    const DevBuf* q_bufs[3] = {&c.ff_normed, w_q, &c.att_q};
+    const DevBuf* k_bufs[3] = {&c.ff_normed, w_k, &c.att_k};
+    const DevBuf* v_bufs[3] = {&c.ff_normed, w_v, &c.att_v};
+    const DevBuf* rope_q_bufs[5] = {&c.att_q, w_qn, &c.att_cos, &c.att_sin, &c.att_qh};
+    const DevBuf* rope_k_bufs[5] = {&c.att_k, w_kn, &c.att_cos, &c.att_sin, &c.att_kt};
+    const DevBuf* cpv_bufs[2] = {&c.att_v, &c.att_vh};
+    const DevBuf* soft_bufs[1] = {&c.att_scores};
+    const DevBuf* cpout_bufs[2] = {&c.att_av, &c.att_out768};
+    const DevBuf* out_bufs[3] = {&c.att_out768, w_out, &c.ff_down};
+    if (!ensure_set(c.ds_norm, c.dsl_norm, norm_bufs, nullptr, 3) ||
+        !ensure_set(c.ds_att_q, c.dsl, q_bufs, nullptr, 3) ||
+        !ensure_set(c.ds_att_k, c.dsl, k_bufs, nullptr, 3) ||
+        !ensure_set(c.ds_att_v, c.dsl, v_bufs, nullptr, 3) ||
+        !ensure_set(c.ds_rope_q, c.dsl_rope, rope_q_bufs, nullptr, 5) ||
+        !ensure_set(c.ds_rope_k, c.dsl_rope, rope_k_bufs, nullptr, 5) ||
+        !ensure_set(c.ds_cp_v, c.dsl_copy, cpv_bufs, nullptr, 2) ||
+        !ensure_set(c.ds_soft, c.dsl_soft, soft_bufs, nullptr, 1) ||
+        !ensure_set(c.ds_cp_out, c.dsl_copy, cpout_bufs, nullptr, 2) ||
+        !ensure_set(c.ds_att_out, c.dsl, out_bufs, nullptr, 3)) return false;
+    for (int h = 0; h < heads; ++h) {
+        const DevBuf* s_bufs[3] = {&c.att_qh, &c.att_kt, &c.att_scores};
+        const std::size_t s_off[3] = {static_cast<std::size_t>(h) * M * hd * sizeof(float),
+                                      static_cast<std::size_t>(h) * hd * M * sizeof(float),
+                                      static_cast<std::size_t>(h) * M * M * sizeof(float)};
+        if (!ensure_set(c.ds_scores[h], c.dsl, s_bufs, s_off, 3)) return false;
+        const DevBuf* av_bufs[3] = {&c.att_scores, &c.att_vh, &c.att_av};
+        const std::size_t av_off[3] = {static_cast<std::size_t>(h) * M * M * sizeof(float),
+                                       static_cast<std::size_t>(h) * M * hd * sizeof(float),
+                                       static_cast<std::size_t>(h) * M * hd * sizeof(float)};
+        if (!ensure_set(c.ds_av[h], c.dsl, av_bufs, av_off, 3)) return false;
+    }
+
+    if (!c.cmd) {
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.commandPool = c.pool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        if (vkAllocateCommandBuffers(c.dev, &cai, &c.cmd) != VK_SUCCESS) return false;
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(c.dev, &fi, nullptr, &c.fence) != VK_SUCCESS) return false;
+    }
+    bool ok = vkResetCommandBuffer(c.cmd, 0) == VK_SUCCESS;
+    if (ok) {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        vkBeginCommandBuffer(c.cmd, &bi);
+        auto barrier = [&]() {
+            VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(c.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        };
+        auto record_gemm = [&](VkDescriptorSet set, int outN, int Kdim) {
+            const char* kenv = std::getenv("NANO_VULKAN_KERNEL");
+            const std::string kmode = kenv ? kenv : "";
+            const bool rb = (kmode == "rb");
+            const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
+            const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
+                                    static_cast<uint32_t>(Kdim), 0};
+            vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+            const uint32_t tile = rb ? 64 : 16;
+            vkCmdDispatch(c.cmd, (outN + tile - 1) / tile, (M + tile - 1) / tile, 1);
+        };
+        // norm
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_norm);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_norm, 0, 1, &c.ds_norm, 0, nullptr);
+        const uint32_t npc[4] = {static_cast<uint32_t>(H), static_cast<uint32_t>(M), 0, 0};
+        vkCmdPushConstants(c.cmd, c.layout_norm, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(npc), npc);
+        vkCmdDispatch(c.cmd, static_cast<uint32_t>(M), 1, 1);
+        barrier();
+        // QKV projections
+        record_gemm(c.ds_att_q, H, H);
+        record_gemm(c.ds_att_k, H, H);
+        record_gemm(c.ds_att_v, H, H);
+        barrier();
+        // qk norm + RoPE (Q scaled by 1/sqrt(hd) fused; K written transposed)
+        for (int mode = 0; mode <= 1; ++mode) {
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_rope);
+            VkDescriptorSet set = mode == 0 ? c.ds_rope_q : c.ds_rope_k;
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_rope, 0, 1, &set, 0, nullptr);
+            const uint32_t rpc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(heads),
+                                     static_cast<uint32_t>(hd), static_cast<uint32_t>(mode)};
+            vkCmdPushConstants(c.cmd, c.layout_rope, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(rpc), rpc);
+            vkCmdDispatch(c.cmd, static_cast<uint32_t>(M * heads), 1, 1);
+        }
+        // V -> head-major copy
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_copy);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_copy, 0, 1, &c.ds_cp_v, 0, nullptr);
+        const uint32_t cpc0[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(heads),
+                                  static_cast<uint32_t>(hd), 0};
+        vkCmdPushConstants(c.cmd, c.layout_copy, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cpc0), cpc0);
+        vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * heads * hd + 255) / 256, 1, 1);
+        barrier();
+        // scores per head: Qh [M][hd] x Kt [hd][M] -> S [M][M]
+        for (int h = 0; h < heads; ++h) record_gemm(c.ds_scores[h], M, hd);
+        barrier();
+        // softmax rows (in place on scores)
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_soft);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_soft, 0, 1, &c.ds_soft, 0, nullptr);
+        const uint32_t spc[4] = {static_cast<uint32_t>(heads * M), static_cast<uint32_t>(M), 0, 0};
+        vkCmdPushConstants(c.cmd, c.layout_soft, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), spc);
+        vkCmdDispatch(c.cmd, static_cast<uint32_t>(heads * M), 1, 1);
+        barrier();
+        // AV per head: S [M][M] x Vh [M][hd] -> AV [M][hd]
+        for (int h = 0; h < heads; ++h) record_gemm(c.ds_av[h], hd, M);
+        barrier();
+        // AV heads -> [M][H] natural layout
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_copy);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_copy, 0, 1, &c.ds_cp_out, 0, nullptr);
+        const uint32_t cpc1[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(heads),
+                                  static_cast<uint32_t>(hd), 1};
+        vkCmdPushConstants(c.cmd, c.layout_copy, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cpc1), cpc1);
+        vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * heads * hd + 255) / 256, 1, 1);
+        barrier();
+        // output projection
+        record_gemm(c.ds_att_out, H, H);
+        vkEndCommandBuffer(c.cmd);
+        vkResetFences(c.dev, 1, &c.fence);
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &c.cmd;
+        ok = vkQueueSubmit(c.queue, 1, &si, c.fence) == VK_SUCCESS &&
+             vkWaitForFences(c.dev, 1, &c.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+    }
+    if (ok) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, c.ff_down.mem, 0, in_bytes, 0, &mapped) == VK_SUCCESS) {
+            std::memcpy(output.data.data(), mapped, in_bytes);
+            vkUnmapMemory(c.dev, c.ff_down.mem);
+        } else {
+            ok = false;
+        }
+    }
+    if (!ok) return false;
+    for (int t = 0; t < output.rows; ++t)
+        for (int j = 0; j < output.cols; ++j) output.row(t)[j] += out_b.data[j];
     return true;
 }
 

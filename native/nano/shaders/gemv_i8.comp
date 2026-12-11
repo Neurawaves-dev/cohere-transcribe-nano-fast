@@ -1,0 +1,34 @@
+#version 450
+layout(local_size_x = 256, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer W { uint w[]; };
+layout(std430, binding = 1) readonly buffer S { float scales[]; };
+layout(std430, binding = 2) readonly buffer X { float x[]; };
+layout(std430, binding = 3) readonly buffer B { float bias[]; };
+layout(std430, binding = 4) writeonly buffer Y { float y[]; };
+layout(push_constant) uniform PC { uint K; uint groups; uint words_per_row; uint pad; } pc;
+shared float red[256];
+void main() {
+    uint row = gl_WorkGroupID.x;
+    uint lid = gl_LocalInvocationID.x;
+    float acc = 0.0;
+    for (uint idx = lid; idx < pc.words_per_row; idx += 256u) {
+        uint word = w[row * pc.words_per_row + idx];
+        float part = 0.0;
+        uint kbase = idx * 4u;
+        for (int b = 0; b < 4; ++b) {
+            uint k = kbase + uint(b);
+            if (k >= pc.K) break;
+            int v = int((word >> (8 * b)) & 0xFFu);
+            if (v >= 128) v -= 256;
+            part += float(v) * x[k];
+        }
+        acc += part * scales[row * pc.groups + (idx >> 4)];
+    }
+    red[lid] = acc;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (lid < stride) red[lid] += red[lid + stride];
+        barrier();
+    }
+    if (lid == 0u) y[row] = red[0] + bias[row];
+}

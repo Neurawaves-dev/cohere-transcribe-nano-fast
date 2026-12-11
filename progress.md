@@ -2914,6 +2914,27 @@ Ownership is disjoint; timed benchmarks stay serialized.
   cblas work), then decoder GEMV lane, then full resident encoder
   state across all 24 blocks (E41 completion).
 
+## Entry 134 — Vulkan int8 decoder GEMV lane; corpus 9.833 RTFx
+
+- `gemv_i8.comp`: one 256-thread workgroup per output row, packed
+  uint32 weights unpacked on the fly, group-64 scales (MSE-searched at
+  cache fill, mirroring CPU Q8), bias binding. Host cache (`GemvWeight`
+  per Tensor*) stores int8 weights + scales in device-local memory.
+  Routed from `vulkan_linear` for rows==1, K>=1024, K%64==0 (decoder
+  projections + lm_head); everything else keeps existing paths.
+- el steady-state (resident JSONL, same session): encoder Vulkan
+  1.42 s vs CPU 1.66 s (**Vulkan now ahead**), decoder 1.21 s vs
+  1.22 s (tied — per-call sync/upload overhead offsets GEMV compute
+  at these sizes), transcripts identical/exact.
+- Pinned corpus: **9.833 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan6.jsonl`); encoder
+  66.6%, decoder 32.6%. vs Entry 133's 9.086 in a different session:
+  within variance; the durable signal is the same-session el ratio.
+  No CrispASR rerun (user instruction; recorded ~25.68 stands).
+- Next: full resident encoder state (E41 completion — one upload per
+  chunk instead of per-module round-trips), async submission across
+  calls, bias-fused GEMM epilogues, subgroup reductions where they win.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,
