@@ -229,6 +229,20 @@ Matrix feed_forward(const Model& model, const Matrix& input, const std::string& 
         }
     }
 #endif
+#ifdef NANO_VULKAN
+    {
+        Matrix device_output;
+        if (vulkan_feed_forward(input, model.get(layer + ".norm_" + module + ".weight"),
+                                model.get(prefix + ".gate_proj.weight"),
+                                model.get(prefix + ".up_proj.weight"),
+                                model.get(prefix + ".gate_proj.bias"),
+                                model.get(prefix + ".up_proj.bias"),
+                                model.get(prefix + ".down_proj.weight"),
+                                model.get(prefix + ".down_proj.bias"), device_output)) {
+            return device_output;
+        }
+    }
+#endif
     SubstageProfile& profile = substage_profile();
     Matrix normalized;
     {

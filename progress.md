@@ -2869,6 +2869,29 @@ Ownership is disjoint; timed benchmarks stay serialized.
   Vulkan decoder GEMV lane. Parity target remains the recorded
   CrispASR Vulkan tier (~25.68) en route to the CUDA tier (112.35).
 
+## Entry 132 — Vulkan device-resident FFN (E13-style): corpus 8.774 RTFx
+
+- `vulkan_feed_forward` (nano.hpp/encoder.cpp dispatch mirrors the CUDA
+  branch): rms_norm shader -> gate/up tiled GEMMs (transposed device-local
+  cache) -> fused bias+SiLU*mul shader -> down GEMM, recorded as ONE
+  command-buffer submission with pipeline barriers; persistent activation
+  buffers/descriptor sets/fence; one upload + one download per FFN
+  (was three GEMM round-trips). Down bias applied host-side post-download.
+- New shaders: `rms_norm.comp` (256-thread workgroup per row, shared-tree
+  reduction), `bias_silu_mul.comp` (clamped exp, fused epilogue).
+- el clip steady-state (resident JSONL, same session): encoder Vulkan
+  1.80 s vs CPU 1.64 s (1.10x; Entry 129 session was 4.93 vs 3.71).
+  Transcript identical/exact.
+- Pinned corpus rerun (auto-select kernels): **8.774 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan3.jsonl`); encoder share
+  81.1% -> 66.9%, decoder 31.0%. vs Entry 131's 5.683: +54% aggregate.
+  Still behind recorded CrispASR Vulkan ~25.68 (2.9x; no rerun per user
+  instruction) and CUDA 112.35 (12.8x).
+- Next: full device-resident encoder (E41 port: attention + convolution
+  shaders, state resident across all 24 blocks — removes remaining
+  per-module upload/download and CPU attention/conv work), then a
+  Vulkan decoder GEMV lane. Parity target unchanged.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

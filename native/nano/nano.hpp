@@ -30,6 +30,11 @@ bool panel_gate_up_silu(const Matrix& x, const Tensor& wg, const Tensor& wu,
 // Vulkan compute lane: SGEMM over cached device weights (see vulkan_gemm.cpp).
 void configure_vulkan();
 bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix& y);
+// Device-resident encoder FFN: norm -> gate/up GEMM -> fused bias+SiLU*mul ->
+// down GEMM in one submission (single upload/download per FFN).
+bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor& gate_w,
+                         const Tensor& up_w, const Tensor& gate_bias, const Tensor& up_bias,
+                         const Tensor& down_w, const Tensor& down_b, Matrix& output);
 #endif
 #ifdef NANO_CUDA
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->

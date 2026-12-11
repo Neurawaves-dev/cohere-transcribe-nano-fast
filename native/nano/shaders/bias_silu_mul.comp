@@ -1,0 +1,17 @@
+#version 450
+layout(local_size_x = 256, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer G { float g[]; };
+layout(std430, binding = 1) readonly buffer U { float u[]; };
+layout(std430, binding = 2) readonly buffer BG { float bg[]; };
+layout(std430, binding = 3) readonly buffer BU { float bu[]; };
+layout(std430, binding = 4) writeonly buffer O { float o[]; };
+layout(push_constant) uniform PC { uint total; uint cols; uint pad0; uint pad1; } pc;
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= pc.total) return;
+    uint col = idx % pc.cols;
+    float gv = clamp(g[idx] + bg[col], -87.0, 87.0);
+    float uv = u[idx] + bu[col];
+    float silu = gv / (1.0 + exp(-gv));
+    o[idx] = silu * uv;
+}
