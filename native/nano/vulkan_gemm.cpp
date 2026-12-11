@@ -16,6 +16,7 @@
 #include "shaders/sgemm_tiled_spv.h"
 #include "shaders/sgemm_tiled32_spv.h"
 #include "shaders/sgemm_wtile_spv.h"
+#include "shaders/sgemm_tiled32v2_spv.h"
 #include "shaders/rms_norm_spv.h"
 #include "shaders/bias_silu_mul_spv.h"
 #include "shaders/sigmoid_mul_spv.h"
@@ -57,6 +58,7 @@ struct VkCtx {
     VkPipeline pipeline_tiled = nullptr; // 16x16-tile kernel
     VkPipeline pipeline_tiled32 = nullptr; // 16x16-tile, BK=32 kernel
     VkPipeline pipeline_wtile = nullptr;   // warp-tile 128x64, BK=16 kernel
+    VkPipeline pipeline_tiled32v2 = nullptr; // BK32 float4-load kernel
     VkDescriptorPool desc_pool = nullptr;
     DevBuf actA, actC;                 // persistent activation buffers (grow-only)
     DevBuf staging;                    // host-visible staging for device-local acts
@@ -385,6 +387,23 @@ bool init(VkCtx& c) {
         if (pr3 != VK_SUCCESS) return fail();
     }
     {
+    {
+        VkShaderModuleCreateInfo sci5{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        sci5.codeSize = sizeof(kSgemmTiled32v2Spv);
+        sci5.pCode = kSgemmTiled32v2Spv;
+        VkShaderModule mod5 = nullptr;
+        if (vkCreateShaderModule(c.dev, &sci5, nullptr, &mod5) != VK_SUCCESS) return fail();
+        VkPipelineShaderStageCreateInfo stage5{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        stage5.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage5.module = mod5;
+        stage5.pName = "main";
+        VkComputePipelineCreateInfo pci5{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pci5.stage = stage5;
+        pci5.layout = c.layout;
+        VkResult pr5 = vkCreateComputePipelines(c.dev, nullptr, 1, &pci5, nullptr, &c.pipeline_tiled32v2);
+        vkDestroyShaderModule(c.dev, mod5, nullptr);
+        if (pr5 != VK_SUCCESS) return fail();
+    }
         VkShaderModuleCreateInfo sci4{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         sci4.codeSize = sizeof(kSgemmWtileSpv);
         sci4.pCode = kSgemmWtileSpv;
@@ -727,8 +746,9 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
         const bool rb = (kmode == "rb");
         const bool t32 = (kmode == "tiled32") || (kmode.empty() && K <= 1024);
         const bool wt = (kmode == "wtile");
+        const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && K <= 1024)) && (K % 4 == 0) && (N % 4 == 0);
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                          rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
         vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &c.desc_set, 0, nullptr);
         const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(N),
                                 static_cast<uint32_t>(K), 0};
@@ -916,8 +936,9 @@ bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
             const bool wt = (kmode == "wtile");
+            const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && Kdim <= 1024)) && (Kdim % 4 == 0) && (outN % 4 == 0);
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
@@ -1139,8 +1160,9 @@ bool vulkan_convolution(const Matrix& input, const Tensor& norm_w, const Tensor&
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
             const bool wt = (kmode == "wtile");
+            const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && Kdim <= 1024)) && (Kdim % 4 == 0) && (outN % 4 == 0);
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
@@ -1362,8 +1384,9 @@ bool vulkan_attention(const Matrix& input, const Tensor& norm_w, const Tensor& q
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
             const bool wt = (kmode == "wtile");
+            const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && Kdim <= 1024)) && (Kdim % 4 == 0) && (outN % 4 == 0);
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
@@ -1618,8 +1641,9 @@ bool vulkan_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w, const T
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
             const bool wt = (kmode == "wtile");
+            const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && Kdim <= 1024)) && (Kdim % 4 == 0) && (outN % 4 == 0);
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
@@ -1836,8 +1860,9 @@ bool vulkan_enc_convolution(const Tensor& norm_w, const Tensor& pw1_w,
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
             const bool wt = (kmode == "wtile");
+            const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && Kdim <= 1024)) && (Kdim % 4 == 0) && (outN % 4 == 0);
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
@@ -2055,8 +2080,9 @@ bool vulkan_enc_attention(const Tensor& norm_w, const Tensor& qw,
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
             const bool wt = (kmode == "wtile");
+            const bool v2 = ((kmode == "tiled32v2") || (kmode.empty() && Kdim <= 1024)) && (Kdim % 4 == 0) && (outN % 4 == 0);
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (v2 ? c.pipeline_tiled32v2 : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled))));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};

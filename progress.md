@@ -3033,6 +3033,31 @@ Ownership is disjoint; timed benchmarks stay serialized.
   remarkable speed jump is demonstrated; iterate on one long clip
   (el) plus microbenches only. No corpus number claimed for this entry.
 
+## Entry 140 — Tiled32v2 SGEMM (float4 loads, interior fast path): corpus 10.827
+
+- `sgemm_tiled32v2.comp`: BK32 tiled kernel with vec4 global->shared
+  loads on an interior fast path (uniform per-workgroup branch) and a
+  guarded scalar edge path in the same kernel; shared tiles are native
+  vec4 arrays (no reinterpret casts). Selected automatically when
+  K<=1024 and K,N are multiples of 4 (vec4 view stride requirement);
+  otherwise falls back to BK32/BK16 tiled. Env `tiled32v2` forces it
+  where eligible, `tiled32`/`tiled` remain fallbacks.
+- Bug caught by expanded microbench shapes: vec4-view indexing assumed
+  K,N multiples of 4 — scores/AV shapes (N or K = 322) produced wrong
+  results until mult4 gating was added; all 9 test shapes now exact.
+- Interleaved microbench (same-session medians): gate/up 650x2304x768
+  t32v2 78 GF vs tiled 69 / tiled32 69; down 315x768x2304 t32v2
+  136 GF vs tiled 100-145 range across kernels/sessions; pw1 shape
+  322x1536x768 t32v2 71 GF best. RB and warp-tile remain slower.
+- Pinned corpus: **10.827 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan10.jsonl`); encoder
+  71.3%, decoder 27.3%. Cross-session vs Entry 138's 9.883 — within
+  clock variance; same-session microbench is the v2-gain evidence.
+  No CrispASR rerun (user instruction stands; recorded ~25.68).
+- Next in queue: async submission with deferred harvest where host
+  consumers allow, norm-folded GEMV (C-D2), fused decode attention
+  (C-D4), timestamps-mode verification of the resident path.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,
