@@ -49,6 +49,13 @@ bool vulkan_attention(const Matrix& input, const Tensor& norm_w, const Tensor& q
                       const Tensor& kw, const Tensor& vw, const Tensor& qn_w, const Tensor& kn_w,
                       const Tensor& out_w, const Tensor& out_b, const Matrix& cos, const Matrix& sin,
                       Matrix& output);
+// Resident encoder state: upload once, run FFNs on-device (residual applied
+// in-kernel), snapshot/download on demand.
+bool vulkan_enc_load(const Matrix& state);
+bool vulkan_enc_snapshot(Matrix& out);
+bool vulkan_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w, const Tensor& up_w,
+                             const Tensor& gate_bias, const Tensor& up_bias,
+                             const Tensor& down_w, const Tensor& down_b, float residual_scale);
 #endif
 #ifdef NANO_CUDA
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->

@@ -657,6 +657,53 @@ Encoded encode(const Model& model, const Matrix& mel, bool timing) {
         }
     }
 #endif
+#ifdef NANO_VULKAN
+    {
+        static const bool resident_ffn = [] {
+            const char* e = std::getenv("NANO_VULKAN_RESIDENT");
+            return !(e && e[0] == '0' && e[1] == '\0');
+        }();
+        if (resident_ffn && vulkan_enc_load(state)) {
+            Encoded vk_encoded;
+            bool ok = true;
+            for (int index = 0; ok && index < encoder_layers; ++index) {
+                const std::string layer = "encoder.layers." + std::to_string(index);
+                auto ff = [&](const char* module) {
+                    const std::string prefix = layer + "." + module;
+                    return vulkan_enc_feed_forward(
+                        model.get(layer + ".norm_" + module + ".weight"),
+                        model.get(prefix + ".gate_proj.weight"),
+                        model.get(prefix + ".up_proj.weight"),
+                        model.get(prefix + ".gate_proj.bias"),
+                        model.get(prefix + ".up_proj.bias"),
+                        model.get(prefix + ".down_proj.weight"),
+                        model.get(prefix + ".down_proj.bias"), 0.5f);
+                };
+                ok = ff("feed_forward1");
+                if (!ok) break;
+                Matrix cur;
+                ok = vulkan_enc_snapshot(cur);
+                if (!ok) break;
+                residual_add(cur, self_attention(model, cur, layer, rotary));
+                ok = vulkan_enc_load(cur);
+                if (!ok) break;
+                residual_add(cur, convolution(model, cur, layer));
+                ok = vulkan_enc_load(cur);
+                if (!ok) break;
+                ok = ff("feed_forward2");
+                if (ok && timing && index == ctc_layer) ok = vulkan_enc_snapshot(vk_encoded.ctc_state);
+                if (ok && timing && index == boundary_layer) ok = vulkan_enc_snapshot(vk_encoded.boundary_state);
+            }
+            if (ok) {
+                Matrix final_state;
+                if (vulkan_enc_snapshot(final_state)) {
+                    vk_encoded.output = rms_norm(final_state, model.get("encoder.final_norm.weight"));
+                    return vk_encoded;
+                }
+            }
+        }
+    }
+#endif
     for (int index = 0; index < encoder_layers; ++index) {
         const std::string layer = "encoder.layers." + std::to_string(index);
         {
