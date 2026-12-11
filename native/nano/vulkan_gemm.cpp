@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -10,6 +11,8 @@
 #include <vector>
 
 #include "shaders/sgemm_spv.h"
+#include "shaders/sgemm_tiled_spv.h"
+#include "shaders/sgemm_tiled32_spv.h"
 
 namespace nano {
 namespace {
@@ -29,7 +32,9 @@ struct VkCtx {
     VkCommandPool pool = nullptr;
     VkPipelineLayout layout = nullptr;
     VkDescriptorSetLayout dsl = nullptr;
-    VkPipeline pipeline = nullptr;
+    VkPipeline pipeline = nullptr;       // register-blocked 64x64-tile kernel
+    VkPipeline pipeline_tiled = nullptr; // 16x16-tile kernel
+    VkPipeline pipeline_tiled32 = nullptr; // 16x16-tile, BK=32 kernel
     VkDescriptorPool desc_pool = nullptr;
     DevBuf actA, actC;                 // persistent activation buffers (grow-only)
     VkDescriptorSet desc_set = nullptr; // persistent descriptor set, rewritten per call
@@ -232,6 +237,40 @@ bool init(VkCtx& c) {
     VkResult pr = vkCreateComputePipelines(c.dev, nullptr, 1, &pci, nullptr, &c.pipeline);
     vkDestroyShaderModule(c.dev, mod, nullptr);
     if (pr != VK_SUCCESS) return fail();
+    {
+        VkShaderModuleCreateInfo sci2{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        sci2.codeSize = sizeof(kSgemmTiledSpv);
+        sci2.pCode = kSgemmTiledSpv;
+        VkShaderModule mod2 = nullptr;
+        if (vkCreateShaderModule(c.dev, &sci2, nullptr, &mod2) != VK_SUCCESS) return fail();
+        VkPipelineShaderStageCreateInfo stage2{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        stage2.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage2.module = mod2;
+        stage2.pName = "main";
+        VkComputePipelineCreateInfo pci2{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pci2.stage = stage2;
+        pci2.layout = c.layout;
+        VkResult pr2 = vkCreateComputePipelines(c.dev, nullptr, 1, &pci2, nullptr, &c.pipeline_tiled);
+        vkDestroyShaderModule(c.dev, mod2, nullptr);
+        if (pr2 != VK_SUCCESS) return fail();
+    }
+    {
+        VkShaderModuleCreateInfo sci3{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        sci3.codeSize = sizeof(kSgemmTiled32Spv);
+        sci3.pCode = kSgemmTiled32Spv;
+        VkShaderModule mod3 = nullptr;
+        if (vkCreateShaderModule(c.dev, &sci3, nullptr, &mod3) != VK_SUCCESS) return fail();
+        VkPipelineShaderStageCreateInfo stage3{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        stage3.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage3.module = mod3;
+        stage3.pName = "main";
+        VkComputePipelineCreateInfo pci3{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pci3.stage = stage3;
+        pci3.layout = c.layout;
+        VkResult pr3 = vkCreateComputePipelines(c.dev, nullptr, 1, &pci3, nullptr, &c.pipeline_tiled32);
+        vkDestroyShaderModule(c.dev, mod3, nullptr);
+        if (pr3 != VK_SUCCESS) return fail();
+    }
     VkDescriptorPoolSize dps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 256};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dpi.maxSets = 64;
@@ -331,12 +370,18 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
     if (ok) {
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         vkBeginCommandBuffer(c.cmd, &bi);
-        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipeline);
+        const char* kenv = std::getenv("NANO_VULKAN_KERNEL");
+        const std::string kmode = kenv ? kenv : "";
+        const bool rb = (kmode == "rb");
+        const bool t32 = (kmode == "tiled32") || (kmode.empty() && K <= 1024);
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
         vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &c.desc_set, 0, nullptr);
         const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(N),
                                 static_cast<uint32_t>(K), 0};
         vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-        vkCmdDispatch(c.cmd, (N + 15) / 16, (M + 15) / 16, 1);
+        const uint32_t tile = rb ? 64 : 16;
+        vkCmdDispatch(c.cmd, (N + tile - 1) / tile, (M + tile - 1) / tile, 1);
         vkEndCommandBuffer(c.cmd);
         vkResetFences(c.dev, 1, &c.fence);
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};

@@ -4,22 +4,52 @@ layout(std430, binding = 0) readonly buffer A { float a[]; };
 layout(std430, binding = 1) readonly buffer W { float w[]; };   // transposed cache: w[k * N + n]
 layout(std430, binding = 2) writeonly buffer C { float c[]; };
 layout(push_constant) uniform PC { uint M; uint N; uint K; uint pad; } pc;
-shared float As[16][17];
-shared float Wt[16][16];
+shared float As[2][64][17];
+shared float Wt[2][16][64];
+void load_tile(int buf, uint k0) {
+    uint tid = gl_LocalInvocationID.y * 16u + gl_LocalInvocationID.x;
+    for (int i = 0; i < 4; ++i) {
+        uint idx = tid + uint(i) * 256u;
+        uint r = idx >> 4; uint c = idx & 15u;
+        uint m = gl_WorkGroupID.y * 64u + r;
+        uint kk = k0 + c;
+        As[buf][r][c] = (m < pc.M && kk < pc.K) ? a[m * pc.K + kk] : 0.0;
+    }
+    for (int i = 0; i < 4; ++i) {
+        uint idx = tid + uint(i) * 256u;
+        uint k = idx >> 6; uint n = idx & 63u;
+        uint kk = k0 + k;
+        uint nn = gl_WorkGroupID.x * 64u + n;
+        Wt[buf][k][n] = (kk < pc.K && nn < pc.N) ? w[kk * pc.N + nn] : 0.0;
+    }
+}
 void main() {
-    uint m = gl_GlobalInvocationID.y;
-    uint n = gl_GlobalInvocationID.x;
+    uint m0 = gl_WorkGroupID.y * 64u;
+    uint n0 = gl_WorkGroupID.x * 64u;
     uint tx = gl_LocalInvocationID.x;
     uint ty = gl_LocalInvocationID.y;
-    float acc = 0.0;
-    for (uint k0 = 0; k0 < pc.K; k0 += 16) {
-        uint kk = k0 + tx;
-        As[ty][tx] = (m < pc.M && kk < pc.K) ? a[m * pc.K + kk] : 0.0;
-        uint kk2 = k0 + ty;
-        Wt[ty][tx] = (kk2 < pc.K && n < pc.N) ? w[kk2 * pc.N + n] : 0.0;
-        barrier();
-        for (uint k = 0; k < 16; ++k) acc += As[ty][k] * Wt[k][tx];
+    float acc[4][4];
+    for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) acc[i][j] = 0.0;
+    load_tile(0, 0);
+    barrier();
+    for (uint k0 = 0; k0 < pc.K; k0 += 16u) {
+        int cur = int((k0 >> 4) & 1u);
+        if (k0 + 16u < pc.K) load_tile(cur ^ 1, k0 + 16u);
+        for (uint kk = 0; kk < 16u; ++kk) {
+            float af[4]; float wf[4];
+            for (int i = 0; i < 4; ++i) af[i] = As[cur][ty * 4u + uint(i)][kk];
+            for (int j = 0; j < 4; ++j) wf[j] = Wt[cur][kk][tx * 4u + uint(j)];
+            for (int i = 0; i < 4; ++i)
+                for (int j = 0; j < 4; ++j) acc[i][j] += af[i] * wf[j];
+        }
         barrier();
     }
-    if (m < pc.M && n < pc.N) c[m * pc.N + n] = acc;
+    for (int i = 0; i < 4; ++i) {
+        uint m = m0 + ty * 4u + uint(i);
+        if (m >= pc.M) continue;
+        for (int j = 0; j < 4; ++j) {
+            uint n = n0 + tx * 4u + uint(j);
+            if (n < pc.N) c[m * pc.N + n] = acc[i][j];
+        }
+    }
 }

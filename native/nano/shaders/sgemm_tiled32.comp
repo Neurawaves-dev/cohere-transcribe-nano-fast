@@ -1,0 +1,36 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer A { float a[]; };
+layout(std430, binding = 1) readonly buffer W { float w[]; };   // transposed cache: w[k * N + n]
+layout(std430, binding = 2) writeonly buffer C { float c[]; };
+layout(push_constant) uniform PC { uint M; uint N; uint K; uint pad; } pc;
+shared float As[16][33];
+shared float Wt[32][16];
+void main() {
+    uint m = gl_GlobalInvocationID.y;
+    uint n = gl_GlobalInvocationID.x;
+    uint tx = gl_LocalInvocationID.x;
+    uint ty = gl_LocalInvocationID.y;
+    uint tid = ty * 16u + tx;
+    float acc = 0.0;
+    for (uint k0 = 0; k0 < pc.K; k0 += 32u) {
+        for (int i = 0; i < 2; ++i) {
+            uint idx = tid + uint(i) * 256u;
+            uint r = idx >> 5; uint c = idx & 31u;
+            uint mm = gl_WorkGroupID.y * 16u + r;
+            uint kk = k0 + c;
+            As[r][c] = (mm < pc.M && kk < pc.K) ? a[mm * pc.K + kk] : 0.0;
+        }
+        for (int i = 0; i < 2; ++i) {
+            uint idx = tid + uint(i) * 256u;
+            uint k = idx >> 4; uint nn2 = idx & 15u;
+            uint kk = k0 + k;
+            uint nn = gl_WorkGroupID.x * 16u + nn2;
+            Wt[k][nn2] = (kk < pc.K && nn < pc.N) ? w[kk * pc.N + nn] : 0.0;
+        }
+        barrier();
+        for (uint k = 0; k < 32u; ++k) acc += As[ty][k] * Wt[k][tx];
+        barrier();
+    }
+    if (m < pc.M && n < pc.N) c[m * pc.N + n] = acc;
+}

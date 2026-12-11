@@ -20,15 +20,23 @@ int main(){
         {
             const int REPS=20;
             nano::Matrix y2(M,N);
-            auto t0=std::chrono::steady_clock::now();
-            for(int r=0;r<REPS;r++) nano::vulkan_linear(x,w,nullptr,y2);
-            double vms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count()/REPS;
+            std::vector<double> tv[4];
+            const char* knames[4]={"","tiled","tiled32","rb"};
+            for(int rot=0;rot<3;rot++) for(int kern=1;kern<=3;kern++){
+                setenv("NANO_VULKAN_KERNEL", knames[kern], 1);
+                for(int r=0;r<3;r++) nano::vulkan_linear(x,w,nullptr,y2);
+                auto t0=std::chrono::steady_clock::now();
+                for(int r=0;r<REPS;r++) nano::vulkan_linear(x,w,nullptr,y2);
+                tv[kern].push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count()/REPS);
+            }
+            unsetenv("NANO_VULKAN_KERNEL");
+            auto med=[&](std::vector<double> v){ std::sort(v.begin(),v.end()); return v[v.size()/2]; };
             std::vector<float> cy((size_t)M*N);
             auto t2=std::chrono::steady_clock::now();
             for(int r=0;r<REPS;r++) cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,M,N,K,1.f,x.data.data(),K,w.data.data(),K,0.f,cy.data(),N);
             double cms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t2).count()/REPS;
             double gf=2.0*M*N*K;
-            printf("  timing vulkan %.3f ms (%.0f GFLOPS) vs cblas %.3f ms (%.0f GFLOPS) ratio %.2f\n", vms, gf/vms/1e6, cms, gf/cms/1e6, vms/cms);
+            printf("  timing tiled %.3f ms (%.0f GF) tiled32 %.3f ms (%.0f GF) rb %.3f ms (%.0f GF) cblas %.3f ms (%.0f GF)\n", med(tv[1]), gf/med(tv[1])/1e6, med(tv[2]), gf/med(tv[2])/1e6, med(tv[3]), gf/med(tv[3])/1e6, cms, gf/cms/1e6);
         }
     }
     return 0;

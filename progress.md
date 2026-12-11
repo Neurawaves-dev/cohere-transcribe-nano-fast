@@ -2848,6 +2848,27 @@ Ownership is disjoint; timed benchmarks stay serialized.
   device-resident encoder activations (full E41-style port incl.
   attention/conv on device), and a Vulkan decoder GEMV lane.
 
+## Entry 131 — Vulkan dual-kernel selection (BK32 wins gate/up; register-blocking rejected)
+
+- Same-session interleaved microbench (3 rotations, medians; harness in
+  `benchmarks/prototypes/vulkan_sgemm_test.cpp`):
+  - 650x2304x768: tiled16 29.2 ms (79 GF) | tiled32 26.2 ms (88 GF) |
+    register-blocked 64-tile 40.4-60.1 ms (38-57 GF) — RB rejected
+    (dynamic shared-memory indexing likely spills; occupancy loss).
+  - 315x768x2304: tiled16 7.2 ms (156 GF) | tiled32 8.9 ms (126 GF) |
+    RB 8.5-12.4 ms (90-164 GF, session-dependent).
+  - Auto-selection: BK32 tiled when K<=1024, BK16 tiled otherwise;
+    `NANO_VULKAN_KERNEL=tiled|tiled32|rb` overrides.
+- Pinned corpus rerun (auto-select build): **5.683 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan2.jsonl`), encoder 81.1%.
+  Within session variance of Entry 130's 5.814 — no corpus-level claim
+  from the BK32 switch alone; microbench shapes favor it at K=768.
+  No CrispASR rerun this round (recorded ~25.68 baseline stands).
+- Next: device-resident encoder activations (E41 port: norm/attention/
+  conv shaders, one upload per chunk), async submission across calls,
+  Vulkan decoder GEMV lane. Parity target remains the recorded
+  CrispASR Vulkan tier (~25.68) en route to the CUDA tier (112.35).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,
