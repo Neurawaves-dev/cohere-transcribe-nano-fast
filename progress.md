@@ -2825,6 +2825,29 @@ Ownership is disjoint; timed benchmarks stay serialized.
   Next: apples-to-apples corpus comparison vs CrispASR Vulkan under the
   pinned harness + exactness gates.
 
+## Entry 130 — Vulkan lane pinned-corpus result (first apples-to-apples record)
+
+- Pinned 28-clip corpus, text mode, resident process, 3 reps
+  (warm-up excluded), `--device vulkan`, same harness and session
+  conditions as the recorded CrispASR Vulkan baseline. Record:
+  `benchmarks/runs/native/native-pinned-vulkan.jsonl`.
+- **Aggregate RTFx 5.814, 28/28 clips exact** (84/84 reps verbatim).
+  Stage shares: encoder 80.3%, decoder 19.3%, features 0.2%.
+  Per-clip RTFx range 4.56-6.73.
+- Tiers for scale: CUDA final 112.35 (19.3x ahead), recorded CrispASR
+  Vulkan ~25.68 (4.4x ahead), optimized CPU bracket 12.535 (2.2x ahead).
+  The lane is correct but not yet at parity with any of them; the
+  encoder GEMM path (tiled 16x16, one output/thread, synchronous
+  per-call submit) is the limiter, not correctness.
+- Note: machine load was elevated during the run (5-min loadavg ~5);
+  relative ordering vs same-session CPU microbench (Entry 129) is the
+  reliable signal, not the absolute session aggregate.
+- Next optimizations toward parity: register-blocked thread tiles
+  (2x2/4x4 outputs per thread) with double-buffered tiles, larger
+  workgroups, async submission (defer fence waits across calls),
+  device-resident encoder activations (full E41-style port incl.
+  attention/conv on device), and a Vulkan decoder GEMV lane.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,
