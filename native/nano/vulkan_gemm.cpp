@@ -24,6 +24,7 @@
 #include "shaders/copy_strided_spv.h"
 #include "shaders/gemv_i8_spv.h"
 #include "shaders/residual_add_spv.h"
+#include "shaders/gate_up_silu_spv.h"
 
 namespace nano {
 namespace {
@@ -88,6 +89,10 @@ struct VkCtx {
     DevBuf enc_state;
     int enc_rows = -1, enc_cols = 0;
     VkDescriptorSet ds_resid = nullptr;
+    VkDescriptorSetLayout dsl_gateup = nullptr;
+    VkPipelineLayout layout_gateup = nullptr;
+    VkPipeline pipe_gateup = nullptr;
+    VkDescriptorSet ds_gateup = nullptr;
     VkDescriptorSetLayout dsl_sig = nullptr, dsl_dw = nullptr;
     VkPipelineLayout layout_sig = nullptr, layout_dw = nullptr;
     VkPipeline pipe_sig = nullptr, pipe_dw = nullptr;
@@ -425,6 +430,9 @@ bool init(VkCtx& c) {
         if (!make_dsl(3, &c.dsl_resid) || !make_layout(c.dsl_resid, &c.layout_resid)) return fail();
         c.pipe_resid = make_pipeline(c, kResidualAddSpv, sizeof(kResidualAddSpv), c.layout_resid);
         if (!c.pipe_resid) return fail();
+        if (!make_dsl(6, &c.dsl_gateup) || !make_layout(c.dsl_gateup, &c.layout_gateup)) return fail();
+        c.pipe_gateup = make_pipeline(c, kGateUpSpv, sizeof(kGateUpSpv), c.layout_gateup);
+        if (!c.pipe_gateup) return fail();
         if (!make_dsl(5, &c.dsl_gemv) || !make_layout(c.dsl_gemv, &c.layout_gemv)) return fail();
         c.pipe_gemv = make_pipeline(c, kGemvI8Spv, sizeof(kGemvI8Spv), c.layout_gemv);
         if (!c.pipe_gemv) return fail();
@@ -842,6 +850,7 @@ bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor
     const DevBuf* up_bufs[3] = {&c.ff_normed, w_up, &c.ff_up};
     const DevBuf* silu_bufs[5] = {&c.ff_gate, &c.ff_up, &c.ff_bg, &c.ff_bu, &c.ff_act};
     const DevBuf* down_bufs[3] = {&c.ff_act, w_down, &c.ff_down};
+    const DevBuf* gateup_bufs[6] = {&c.ff_normed, w_gate, w_up, &c.ff_bg, &c.ff_bu, &c.ff_act};
     if (!ensure_set(c.ds_norm, c.dsl_norm, norm_bufs, 3) ||
         !ensure_set(c.ds_gate, c.dsl, gate_bufs, 3) ||
         !ensure_set(c.ds_up, c.dsl, up_bufs, 3) ||
@@ -889,17 +898,31 @@ bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor
         vkCmdPushConstants(c.cmd, c.layout_norm, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(npc), npc);
         vkCmdDispatch(c.cmd, static_cast<uint32_t>(M), 1, 1);
         barrier();
-        record_gemm(c.ds_gate, N, K);
-        record_gemm(c.ds_up, N, K);
-        barrier();
-        // fused bias + SiLU*mul
-        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_silu);
-        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_silu, 0, 1, &c.ds_silu, 0, nullptr);
-        const uint32_t spc[4] = {static_cast<uint32_t>(M) * static_cast<uint32_t>(N),
-                                 static_cast<uint32_t>(N), 0, 0};
-        vkCmdPushConstants(c.cmd, c.layout_silu, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), spc);
-        vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * N + 255) / 256, 1, 1);
-        barrier();
+        static const bool fused_gu = [] {
+            const char* e = std::getenv("NANO_VULKAN_FUSED_GATEUP");
+            return !(e && e[0] == '0' && e[1] == '\0');
+        }();
+        if (fused_gu) {
+            if (!ensure_set(c.ds_gateup, c.dsl_gateup, gateup_bufs, 6)) return false;
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_gateup);
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_gateup, 0, 1, &c.ds_gateup, 0, nullptr);
+            const uint32_t gpc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(N),
+                                     static_cast<uint32_t>(K), 0};
+            vkCmdPushConstants(c.cmd, c.layout_gateup, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(gpc), gpc);
+            vkCmdDispatch(c.cmd, (N + 15) / 16, (M + 15) / 16, 1);
+            barrier();
+        } else {
+            record_gemm(c.ds_gate, N, K);
+            record_gemm(c.ds_up, N, K);
+            barrier();
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_silu);
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_silu, 0, 1, &c.ds_silu, 0, nullptr);
+            const uint32_t spc[4] = {static_cast<uint32_t>(M) * static_cast<uint32_t>(N),
+                                     static_cast<uint32_t>(N), 0, 0};
+            vkCmdPushConstants(c.cmd, c.layout_silu, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), spc);
+            vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * N + 255) / 256, 1, 1);
+            barrier();
+        }
         record_gemm(c.ds_down, H, N);
         vkEndCommandBuffer(c.cmd);
         vkResetFences(c.dev, 1, &c.fence);
@@ -1521,6 +1544,7 @@ bool vulkan_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w, const T
     const DevBuf* up_bufs[3] = {&c.ff_normed, w_up, &c.ff_up};
     const DevBuf* silu_bufs[5] = {&c.ff_gate, &c.ff_up, &c.ff_bg, &c.ff_bu, &c.ff_act};
     const DevBuf* down_bufs[3] = {&c.ff_act, w_down, &c.ff_down};
+    const DevBuf* gateup_bufs[6] = {&c.ff_normed, w_gate, w_up, &c.ff_bg, &c.ff_bu, &c.ff_act};
     const DevBuf* resid_bufs[3] = {&c.enc_state, &c.ff_down, w_downb};
     if (!ensure_set(c.ds_norm, c.dsl_norm, norm_bufs, 3) ||
         !ensure_set(c.ds_gate, c.dsl, gate_bufs, 3) ||
@@ -1569,16 +1593,31 @@ bool vulkan_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w, const T
         vkCmdPushConstants(c.cmd, c.layout_norm, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(npc), npc);
         vkCmdDispatch(c.cmd, static_cast<uint32_t>(M), 1, 1);
         barrier();
-        record_gemm(c.ds_gate, N, K);
-        record_gemm(c.ds_up, N, K);
-        barrier();
-        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_silu);
-        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_silu, 0, 1, &c.ds_silu, 0, nullptr);
-        const uint32_t spc[4] = {static_cast<uint32_t>(M) * static_cast<uint32_t>(N),
-                                 static_cast<uint32_t>(N), 0, 0};
-        vkCmdPushConstants(c.cmd, c.layout_silu, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), spc);
-        vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * N + 255) / 256, 1, 1);
-        barrier();
+        static const bool fused_gu = [] {
+            const char* e = std::getenv("NANO_VULKAN_FUSED_GATEUP");
+            return !(e && e[0] == '0' && e[1] == '\0');
+        }();
+        if (fused_gu) {
+            if (!ensure_set(c.ds_gateup, c.dsl_gateup, gateup_bufs, 6)) return false;
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_gateup);
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_gateup, 0, 1, &c.ds_gateup, 0, nullptr);
+            const uint32_t gpc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(N),
+                                     static_cast<uint32_t>(K), 0};
+            vkCmdPushConstants(c.cmd, c.layout_gateup, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(gpc), gpc);
+            vkCmdDispatch(c.cmd, (N + 15) / 16, (M + 15) / 16, 1);
+            barrier();
+        } else {
+            record_gemm(c.ds_gate, N, K);
+            record_gemm(c.ds_up, N, K);
+            barrier();
+            vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_silu);
+            vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_silu, 0, 1, &c.ds_silu, 0, nullptr);
+            const uint32_t spc[4] = {static_cast<uint32_t>(M) * static_cast<uint32_t>(N),
+                                     static_cast<uint32_t>(N), 0, 0};
+            vkCmdPushConstants(c.cmd, c.layout_silu, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), spc);
+            vkCmdDispatch(c.cmd, (static_cast<uint32_t>(M) * N + 255) / 256, 1, 1);
+            barrier();
+        }
         record_gemm(c.ds_down, H, N);
         barrier();
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_resid);

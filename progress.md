@@ -2953,6 +2953,25 @@ Ownership is disjoint; timed benchmarks stay serialized.
 - el steady encoder after flip-back: 1.48 s, transcript exact.
   No corpus run this round (iteration guardrail).
 
+## Entry 136 — Fused gate+up GEMM (A3): corpus 10.506 RTFx
+
+- `gate_up_silu.comp`: BK32 tiled kernel computing gate and up
+  accumulators from one A-tile load (two transposed weight tiles in
+  shared memory), bias+SiLU*mul epilogue in-register (clamp +/-87
+  matching the scalar path). Replaces two GEMM dispatches + barrier +
+  elementwise SiLU dispatch in both FFN paths with one dispatch;
+  `NANO_VULKAN_FUSED_GATEUP=0` restores the unfused path for A/B.
+- el steady-state A/B both orderings (same binary, resident JSONL):
+  encoder fused 1.319/1.348 s vs unfused 1.473/1.500 s (~10% encoder
+  win), transcripts identical/exact.
+- Pinned corpus: **10.506 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan7.jsonl`); encoder
+  62.2%, decoder 35.8%. vs Entry 134's 9.833 (+6.8%, cross-session).
+  No CrispASR rerun (user instruction stands; recorded ~25.68).
+- Next in queue: warp-tile SGEMM v2 with static indexing (A1),
+  warp-per-row subgroup GEMV (C-D1), merged GEMV dispatches (C-D3),
+  full resident encoder state (B-P1 completion).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

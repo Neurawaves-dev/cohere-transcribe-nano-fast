@@ -1,0 +1,51 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, binding = 0) readonly buffer A { float a[]; };
+layout(std430, binding = 1) readonly buffer WG { float wg[]; };  // transposed: wg[k * N + n]
+layout(std430, binding = 2) readonly buffer WU { float wu[]; };
+layout(std430, binding = 3) readonly buffer BG { float bg[]; };
+layout(std430, binding = 4) readonly buffer BU { float bu[]; };
+layout(std430, binding = 5) writeonly buffer O { float o[]; };
+layout(push_constant) uniform PC { uint M; uint N; uint K; uint pad; } pc;
+shared float As[16][33];
+shared float Wg[32][16];
+shared float Wu[32][16];
+void main() {
+    uint m = gl_GlobalInvocationID.y;
+    uint n = gl_GlobalInvocationID.x;
+    uint tx = gl_LocalInvocationID.x;
+    uint ty = gl_LocalInvocationID.y;
+    uint tid = ty * 16u + tx;
+    float accG = 0.0;
+    float accU = 0.0;
+    for (uint k0 = 0; k0 < pc.K; k0 += 32u) {
+        for (int i = 0; i < 2; ++i) {
+            uint idx = tid + uint(i) * 256u;
+            uint r = idx >> 5; uint c = idx & 31u;
+            uint mm = gl_WorkGroupID.y * 16u + r;
+            uint kk = k0 + c;
+            As[r][c] = (mm < pc.M && kk < pc.K) ? a[mm * pc.K + kk] : 0.0;
+        }
+        for (int i = 0; i < 2; ++i) {
+            uint idx = tid + uint(i) * 256u;
+            uint k = idx >> 4; uint nn2 = idx & 15u;
+            uint kk = k0 + k;
+            uint nn = gl_WorkGroupID.x * 16u + nn2;
+            bool ok = kk < pc.K && nn < pc.N;
+            Wg[k][nn2] = ok ? wg[kk * pc.N + nn] : 0.0;
+            Wu[k][nn2] = ok ? wu[kk * pc.N + nn] : 0.0;
+        }
+        barrier();
+        for (uint k = 0; k < 32u; ++k) {
+            float af = As[ty][k];
+            accG += af * Wg[k][tx];
+            accU += af * Wu[k][tx];
+        }
+        barrier();
+    }
+    if (m < pc.M && n < pc.N) {
+        float g = clamp(accG + bg[n], -87.0, 87.0);
+        float u = accU + bu[n];
+        o[m * pc.N + n] = (g / (1.0 + exp(-g))) * u;
+    }
+}
