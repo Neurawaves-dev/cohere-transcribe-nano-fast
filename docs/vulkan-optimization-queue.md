@@ -64,3 +64,21 @@ runs until a milestone):
 6. Full resident encoder state across modules (B-P1 completion:
    enc_attention/enc_convolution resident variants + snapshots).
 7. Async submission (B-P4) only with timestamp evidence of bubbles.
+
+## Progress updates (main session)
+
+- C-D1 warp-per-row subgroup GEMV: implemented, exact, tied with
+  block-per-row at decoder shapes in interleaved microbench
+  (lm_head 14 GB/s both) — kept as default (no shared/barrier cost).
+- C-D3 merged GEMV dispatches (QKV + gate/up groups, one submission):
+  el decoder steady neutral within noise (multi 0.965/1.002 vs single
+  0.939/1.004) — kept enabled (fewer syncs, no downside measured).
+- A3 fused gate+up: done (Entry 136/138). A1 warp-tile: measured
+  slower, env-only (Entry 137). B-P2 device-local scratch: neutral,
+  opt-in (Entry 135).
+- Next candidates: full resident encoder state across modules
+  (B-P1 completion: enc_attention/enc_convolution sharing enc_state
+  already landed in Entries 132-134 era — verify snapshot-only
+  transfers), async submission with deferred harvest (only where
+  host consumers allow), norm-folded GEMV (C-D2), fused decode
+  attention + KV residency (C-D4).

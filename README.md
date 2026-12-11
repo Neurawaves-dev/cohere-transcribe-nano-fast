@@ -245,6 +245,7 @@ matched the bundled verbatim reference.
 | Document | Contents |
 |---|---|
 | [`docs/final-report.md`](docs/final-report.md) | Full measured record: experiments E1–E50, corpus tables, ceilings |
+| [`docs/vulkan-runtime.md`](docs/vulkan-runtime.md) | Vulkan lane: architecture, kernels, toggles, measured results, iteration protocol |
 | [`docs/profile-analysis.md`](docs/profile-analysis.md) | Stage/operation profiling behind the kept optimizations |
 | [`docs/architecture.md`](docs/architecture.md) | Model structure and local-hardware plan |
 | [`docs/research-review.md`](docs/research-review.md) | Repository findings, timestamp modes, recommendations |

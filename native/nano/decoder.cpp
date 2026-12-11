@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -399,9 +400,28 @@ public:
 
             auto h = x;
             rms_normalize(h, model_.get(path + ".self_norm.weight"), h.cols, config_.eps);
-            auto q = linear(h, model_.get(self + ".q_proj.weight"));
-            auto k = linear(h, model_.get(self + ".k_proj.weight"));
-            const auto v = linear(h, model_.get(self + ".v_proj.weight"));
+            Matrix q, k, v;
+            bool merged_qkv = false;
+#ifdef NANO_VULKAN
+            {
+                static const bool gemv_multi_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_GEMV_MULTI");
+                    return !(e && e[0] == '0' && e[1] == '\0');
+                }();
+                if (gemv_multi_on && h.rows == 1) {
+                    merged_qkv = vulkan_gemv_multi(h,
+                        {{&model_.get(self + ".q_proj.weight"), nullptr},
+                         {&model_.get(self + ".k_proj.weight"), nullptr},
+                         {&model_.get(self + ".v_proj.weight"), nullptr}},
+                        {&q, &k, &v});
+                }
+            }
+#endif
+            if (!merged_qkv) {
+                q = linear(h, model_.get(self + ".q_proj.weight"));
+                k = linear(h, model_.get(self + ".k_proj.weight"));
+                v = linear(h, model_.get(self + ".v_proj.weight"));
+            }
             rms_normalize(q, model_.get(self + ".q_norm.weight"), config_.head_dim, config_.eps);
             rms_normalize(k, model_.get(self + ".k_norm.weight"), config_.head_dim, config_.eps);
             apply_rope(q, cos, sin);
@@ -425,8 +445,26 @@ public:
 
             h = x;
             rms_normalize(h, model_.get(path + ".ffn_norm.weight"), h.cols, config_.eps);
-            auto gate = linear(h, model_.get(path + ".ffn.gate_proj.weight"));
-            const auto up = linear(h, model_.get(path + ".ffn.up_proj.weight"));
+            Matrix gate, up;
+            bool merged_gu = false;
+#ifdef NANO_VULKAN
+            {
+                static const bool gemv_multi_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_GEMV_MULTI");
+                    return !(e && e[0] == '0' && e[1] == '\0');
+                }();
+                if (gemv_multi_on && h.rows == 1) {
+                    merged_gu = vulkan_gemv_multi(h,
+                        {{&model_.get(path + ".ffn.gate_proj.weight"), nullptr},
+                         {&model_.get(path + ".ffn.up_proj.weight"), nullptr}},
+                        {&gate, &up});
+                }
+            }
+#endif
+            if (!merged_gu) {
+                gate = linear(h, model_.get(path + ".ffn.gate_proj.weight"));
+                up = linear(h, model_.get(path + ".ffn.up_proj.weight"));
+            }
             if (gate.cols != up.cols) {
                 throw std::runtime_error("Nano decoder SwiGLU shape mismatch");
             }

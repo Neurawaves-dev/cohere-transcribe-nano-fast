@@ -3018,6 +3018,21 @@ Ownership is disjoint; timed benchmarks stay serialized.
   dispatches (C-D3), async submission with deferred harvest points,
   full-resident timestamps modes verification (boundary/ctc/forced).
 
+## Entry 139 — Merged GEMV dispatches (C-D3) neutral; iteration protocol reset
+
+- `vulkan_gemv_multi`: QKV and gate/up projection groups now dispatch
+  as one submission with a shared activation upload and one fence wait
+  (per-segment descriptor sets over concatenated padded outputs handled
+  by slice downloads), replacing 3+2 single GEMV dispatches per token
+  step. Warp-per-row subgroup GEMV remains the default kernel.
+- el clip steady-state A/B both orderings (same binary, resident
+  JSONL): decoder multi 0.965/1.002 s vs single 0.939/1.004 s —
+  neutral within noise, transcripts identical/exact. Kept enabled
+  (fewer syncs, no measured downside).
+- Iteration protocol (user direction): no full-corpus runs until a
+  remarkable speed jump is demonstrated; iterate on one long clip
+  (el) plus microbenches only. No corpus number claimed for this entry.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

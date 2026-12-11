@@ -1,0 +1,30 @@
+#version 450
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+layout(local_size_x = 128, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer W { uint w[]; };
+layout(std430, binding = 1) readonly buffer S { float scales[]; };
+layout(std430, binding = 2) readonly buffer X { float x[]; };
+layout(std430, binding = 3) readonly buffer B { float bias[]; };
+layout(std430, binding = 4) writeonly buffer Y { float y[]; };
+layout(push_constant) uniform PC { uint K; uint groups; uint words_per_row; uint pad; } pc;
+void main() {
+    uint lane = gl_LocalInvocationID.x & 31u;
+    uint warp = gl_LocalInvocationID.x >> 5;
+    uint row = gl_WorkGroupID.x * 4u + warp;
+    float acc = 0.0;
+    for (uint idx = lane; idx < pc.words_per_row; idx += 32u) {
+        uint word = w[row * pc.words_per_row + idx];
+        float part = 0.0;
+        uint kbase = idx * 4u;
+        for (int b = 0; b < 4; ++b) {
+            uint k = kbase + uint(b);
+            if (k >= pc.K) break;
+            int v = int((word >> (8 * b)) & 0xFFu);
+            if (v >= 128) v -= 256;
+            part += float(v) * x[k];
+        }
+        acc += part * scales[row * pc.groups + (idx >> 4)];
+    }
+    float sum = subgroupAdd(acc);
+    if (lane == 0u) y[row] = sum + bias[row];
+}
