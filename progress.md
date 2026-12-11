@@ -3078,6 +3078,27 @@ Ownership is disjoint; timed benchmarks stay serialized.
   async submission where consumers allow, full-resident timestamps
   modes verification (boundary/ctc/forced on the Vulkan lane).
 
+## Entry 142 — Fused decode attention v1 exact but slower; opt-in only
+
+- `decode_attn.comp`: one 256-thread workgroup per attention call
+  (warp per head, subgroupMax/subgroupAdd online reductions, scores
+  scratch in global memory). Device KV residency: cross K/V uploaded
+  once per decode (`vulkan_cross_upload` from the Decoder ctor),
+  self K/V appended per token (`vulkan_kv_append`, grow-copy fix).
+  Isolated kernel test (`benchmarks/prototypes/vulkan_decattn_test.cpp`)
+  exact vs CPU reference (maxerr ~5e-8, cross len=322 and self len=40).
+  Bug found in bring-up: AV phase looped only strided keys per lane
+  (each lane owns output dims, must loop ALL keys) — fixed.
+- el steady-state A/B both orderings (same binary): decoder with
+  fused attention 1.32/1.42 s vs CPU attention 0.93/0.87 s —
+  **~45% slower** (single-workgroup latency-bound + per-call sync).
+  Verdict: **REJECT as default**; now opt-in via
+  `NANO_VULKAN_DECODE_ATTN=1`. CPU attention path unchanged.
+- Proper form queued: split-K decode attention (multiple workgroups
+  per head over key blocks + (m,l,O) reduction pass, GGML
+  flash-attn-split-k pattern), then re-gate. No corpus run this round
+  (single-long-clip iteration protocol).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

@@ -1,0 +1,47 @@
+#version 450
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+layout(local_size_x = 256, local_size_y = 1) in;
+layout(std430, binding = 0) readonly buffer Q { float q[]; };
+layout(std430, binding = 1) readonly buffer K { float k[]; };
+layout(std430, binding = 2) readonly buffer V { float v[]; };
+layout(std430, binding = 3) buffer S { float scores[]; };
+layout(std430, binding = 4) writeonly buffer O { float o[]; };
+layout(push_constant) uniform PC { uint len; uint kv_width; uint hd; uint group; } pc;
+void main() {
+    uint lane = gl_LocalInvocationID.x & 31u;
+    uint head = gl_LocalInvocationID.x >> 5;
+    uint kvh = head / pc.group;
+    float scale = inversesqrt(float(pc.hd));
+    uint qbase = head * pc.hd;
+    uint kbase = kvh * pc.hd;
+    uint sbase = head * pc.len;
+    float local_max = -1e30;
+    for (uint t = lane; t < pc.len; t += 32u) {
+        float dot = 0.0;
+        uint row = t * pc.kv_width + kbase;
+        for (uint d = 0u; d < pc.hd; ++d) dot += q[qbase + d] * k[row + d];
+        float s = dot * scale;
+        scores[sbase + t] = s;
+        local_max = max(local_max, s);
+    }
+    float gmax = subgroupMax(local_max);
+    float local_sum = 0.0;
+    for (uint t = lane; t < pc.len; t += 32u) local_sum += exp(scores[sbase + t] - gmax);
+    float inv_sum = 1.0 / subgroupAdd(local_sum);
+    uint d0 = lane * 4u;
+    float acc0 = 0.0, acc1 = 0.0, acc2 = 0.0, acc3 = 0.0;
+    for (uint t = 0u; t < pc.len; ++t) {
+        float p = exp(scores[sbase + t] - gmax) * inv_sum;
+        uint row = t * pc.kv_width + kbase;
+        acc0 += p * v[row + d0];
+        acc1 += p * v[row + d0 + 1u];
+        acc2 += p * v[row + d0 + 2u];
+        acc3 += p * v[row + d0 + 3u];
+    }
+    if (d0 + 3u < pc.hd) {
+        o[qbase + d0] = acc0;
+        o[qbase + d0 + 1u] = acc1;
+        o[qbase + d0 + 2u] = acc2;
+        o[qbase + d0 + 3u] = acc3;
+    }
+}

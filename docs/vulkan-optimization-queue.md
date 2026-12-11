@@ -83,3 +83,8 @@ runs until a milestone):
   host consumers allow), norm-folded GEMV (C-D2), fused decode
   attention + KV residency (C-D4).
 - C-D2 norm-folded GEMV: implemented (Entry 141 in progress.md when committed); el decoder neutral within noise, corpus 28/28 exact with fold on. Kept default on, lm_head excluded.
+- C-D4 v1 fused decode attention (warp-per-head, single workgroup):
+  exact in isolation (maxerr ~5e-8) but el decoder steady-state
+  1.32-1.42 s vs 0.87-0.93 s CPU attention — REJECTED as default
+  (opt-in via NANO_VULKAN_DECODE_ATTN=1). Proper form is split-K:
+  multiple workgroups per head over key blocks + (m,l,O) reduce pass.

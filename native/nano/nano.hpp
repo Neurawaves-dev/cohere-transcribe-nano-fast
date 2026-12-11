@@ -41,6 +41,11 @@ bool vulkan_gemv_multi(const Matrix& x,
 bool vulkan_gemv_multi_norm(const Matrix& x, const Tensor& norm_w, float eps,
                             const std::vector<std::pair<const Tensor*, const Tensor*>>& weights_biases,
                             const std::vector<Matrix*>& outs);
+// Fused single-query decode attention with device KV residency (C-D4).
+bool vulkan_cross_upload(int layer, const Matrix& keys, const Matrix& values);
+bool vulkan_kv_append(int layer, int pos, const Matrix& k, const Matrix& v);
+bool vulkan_decode_attention(const Matrix& q, int layer, bool cross, int len,
+                             int heads, int kv_heads, int hd, Matrix& out);
 // Device-resident encoder FFN: norm -> gate/up GEMM -> fused bias+SiLU*mul ->
 // down GEMM in one submission (single upload/download per FFN).
 bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor& gate_w,

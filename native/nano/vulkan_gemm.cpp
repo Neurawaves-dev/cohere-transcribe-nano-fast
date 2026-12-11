@@ -27,6 +27,7 @@
 #include "shaders/gemv_i8_spv.h"
 #include "shaders/gemv_warp_spv.h"
 #include "shaders/gemv_fold_spv.h"
+#include "shaders/decode_attn_spv.h"
 #include "shaders/residual_add_spv.h"
 #include "shaders/gate_up_silu_spv.h"
 
@@ -90,6 +91,12 @@ struct VkCtx {
     VkPipeline pipe_gemv_warp = nullptr;
     VkPipeline pipe_gemv_fold = nullptr;
     std::unordered_map<const Tensor*, GemvWeight> gemv_folded_weights;
+    VkDescriptorSetLayout dsl_decatt = nullptr;
+    VkPipelineLayout layout_decatt = nullptr;
+    VkPipeline pipe_decatt = nullptr;
+    DevBuf cross_k[4], cross_v[4], self_k[4], self_v[4];
+    VkDescriptorSet ds_dec_cross = nullptr, ds_dec_self = nullptr;
+    int self_cached[4] = {-1, -1, -1, -1};
     DevBuf gemv_bias;
     VkDescriptorSet ds_gemv = nullptr;
     std::unordered_map<const Tensor*, GemvWeight> gemv_weights;
@@ -487,6 +494,9 @@ bool init(VkCtx& c) {
         if (!c.pipe_gemv_warp) return fail();
         c.pipe_gemv_fold = make_pipeline(c, kGemvFoldSpv, sizeof(kGemvFoldSpv), c.layout_gemv);
         if (!c.pipe_gemv_fold) return fail();
+        if (!make_dsl(5, &c.dsl_decatt) || !make_layout(c.dsl_decatt, &c.layout_decatt)) return fail();
+        c.pipe_decatt = make_pipeline(c, kDecodeAttnSpv, sizeof(kDecodeAttnSpv), c.layout_decatt);
+        if (!c.pipe_decatt) return fail();
     }
     c.ready = true;
     return true;
@@ -2557,6 +2567,170 @@ bool vulkan_gemv_multi_norm(const Matrix& x, const Tensor& norm_w, float eps,
                             rows_i * sizeof(float));
                 row_off += rows_i;
             }
+            vkUnmapMemory(c.dev, c.actC.mem);
+        } else {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+
+bool vulkan_cross_upload(int layer, const Matrix& keys, const Matrix& values) {
+    VkCtx& c = ctx();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    if (!c.selected) return false;
+    if (layer < 0 || layer >= 4) return false;
+    if (!init(c)) return false;
+    auto upload = [&](DevBuf& b, const Matrix& m) {
+        const std::size_t bytes = m.data.size() * sizeof(float);
+        if (!b.buf || b.bytes < bytes || b.local) {
+            free_buf(c, b);
+            b = make_buf(c, bytes, nullptr);
+            if (!b.buf) return false;
+        }
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, b.mem, 0, bytes, 0, &mapped) != VK_SUCCESS) return false;
+        std::memcpy(mapped, m.data.data(), bytes);
+        vkUnmapMemory(c.dev, b.mem);
+        return true;
+    };
+    return upload(c.cross_k[layer], keys) && upload(c.cross_v[layer], values);
+}
+
+bool vulkan_kv_append(int layer, int pos, const Matrix& k, const Matrix& v) {
+    VkCtx& c = ctx();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    if (!c.selected) return false;
+    if (layer < 0 || layer >= 4 || pos < 0) return false;
+    if (k.rows < 1 || v.rows != k.rows || k.cols != v.cols) return false;
+    if (!init(c)) return false;
+    const std::size_t need = static_cast<std::size_t>(pos + k.rows) * k.cols * sizeof(float);
+    auto ensure = [&](DevBuf& b) {
+        if (b.buf && b.bytes >= need && !b.local) return true;
+        DevBuf nb = make_buf(c, std::max(need, b.bytes * 2), nullptr);
+        if (!nb.buf) return false;
+        if (b.buf && b.bytes) {
+            void* src = nullptr; void* dst = nullptr;
+            if (vkMapMemory(c.dev, b.mem, 0, b.bytes, 0, &src) == VK_SUCCESS &&
+                vkMapMemory(c.dev, nb.mem, 0, nb.bytes, 0, &dst) == VK_SUCCESS) {
+                std::memcpy(dst, src, b.bytes);
+                vkUnmapMemory(c.dev, nb.mem);
+                vkUnmapMemory(c.dev, b.mem);
+            } else {
+                if (src) vkUnmapMemory(c.dev, b.mem);
+                free_buf(c, nb);
+                return false;
+            }
+        }
+        free_buf(c, b);
+        b = nb;
+        return true;
+    };
+    if (!ensure(c.self_k[layer]) || !ensure(c.self_v[layer])) return false;
+    const std::size_t bytes = k.data.size() * sizeof(float);
+    const std::size_t off = static_cast<std::size_t>(pos) * k.cols * sizeof(float);
+    auto copy_in = [&](DevBuf& b, const Matrix& m) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, b.mem, off, bytes, 0, &mapped) != VK_SUCCESS) return false;
+        std::memcpy(mapped, m.data.data(), bytes);
+        vkUnmapMemory(c.dev, b.mem);
+        return true;
+    };
+    if (!copy_in(c.self_k[layer], k) || !copy_in(c.self_v[layer], v)) return false;
+    if (pos + k.rows > c.self_cached[layer]) c.self_cached[layer] = pos + k.rows;
+    return true;
+}
+
+bool vulkan_decode_attention(const Matrix& q, int layer, bool cross, int len,
+                             int heads, int kv_heads, int hd, Matrix& out) {
+    VkCtx& c = ctx();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    if (!c.selected) return false;
+    if (layer < 0 || layer >= 4 || q.rows != 1 || hd % 4 != 0 || heads > 8 || heads % kv_heads != 0) return false;
+    if (!init(c)) return false;
+    const int width = heads * hd;
+    const int kv_width = kv_heads * hd;
+    if (q.cols != width || len <= 0) return false;
+    DevBuf& kb = cross ? c.cross_k[layer] : c.self_k[layer];
+    DevBuf& vb = cross ? c.cross_v[layer] : c.self_v[layer];
+    if (!kb.buf || !vb.buf) return false;
+    if (!cross && c.self_cached[layer] < len) return false;
+    if (out.rows != 1 || out.cols != width) out = Matrix(1, width);
+    auto ensure_host = [&](DevBuf& b, std::size_t bytes) {
+        if (b.buf && b.bytes >= bytes && !b.local) return true;
+        free_buf(c, b);
+        b = make_buf(c, bytes, nullptr);
+        return b.buf != nullptr;
+    };
+    const std::size_t qbytes = q.data.size() * sizeof(float);
+    const std::size_t obytes = static_cast<std::size_t>(width) * sizeof(float);
+    const std::size_t sbytes = static_cast<std::size_t>(heads) * len * sizeof(float);
+    if (!ensure_host(c.actA, qbytes) || !ensure_host(c.actC, obytes) ||
+        !ensure_host(c.att_scores, sbytes)) return false;
+    {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, c.actA.mem, 0, qbytes, 0, &mapped) != VK_SUCCESS) return false;
+        std::memcpy(mapped, q.data.data(), qbytes);
+        vkUnmapMemory(c.dev, c.actA.mem);
+    }
+    VkDescriptorSet& set = cross ? c.ds_dec_cross : c.ds_dec_self;
+    if (!set) {
+        VkDescriptorSetLayout one = c.dsl_decatt;
+        VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        dai.descriptorPool = c.desc_pool;
+        dai.descriptorSetCount = 1;
+        dai.pSetLayouts = &one;
+        if (vkAllocateDescriptorSets(c.dev, &dai, &set) != VK_SUCCESS) return false;
+    }
+    {
+        const DevBuf* bufs[5] = {&c.actA, &kb, &vb, &c.att_scores, &c.actC};
+        VkWriteDescriptorSet writes[5]{};
+        VkDescriptorBufferInfo infos[5]{};
+        for (uint32_t i = 0; i < 5; ++i) {
+            infos[i].buffer = bufs[i]->buf;
+            infos[i].offset = 0;
+            infos[i].range = VK_WHOLE_SIZE;
+            writes[i] = VkWriteDescriptorSet{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            writes[i].dstSet = set;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            writes[i].pBufferInfo = &infos[i];
+        }
+        vkUpdateDescriptorSets(c.dev, 5, writes, 0, nullptr);
+    }
+    if (!c.cmd) {
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.commandPool = c.pool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        if (vkAllocateCommandBuffers(c.dev, &cai, &c.cmd) != VK_SUCCESS) return false;
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(c.dev, &fi, nullptr, &c.fence) != VK_SUCCESS) return false;
+    }
+    bool ok = vkResetCommandBuffer(c.cmd, 0) == VK_SUCCESS;
+    if (ok) {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        vkBeginCommandBuffer(c.cmd, &bi);
+        vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_decatt);
+        vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_decatt, 0, 1, &set, 0, nullptr);
+        const uint32_t pc[4] = {static_cast<uint32_t>(len), static_cast<uint32_t>(kv_width),
+                                static_cast<uint32_t>(hd), static_cast<uint32_t>(heads / kv_heads)};
+        vkCmdPushConstants(c.cmd, c.layout_decatt, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+        vkCmdDispatch(c.cmd, 1, 1, 1);
+        vkEndCommandBuffer(c.cmd);
+        vkResetFences(c.dev, 1, &c.fence);
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &c.cmd;
+        ok = vkQueueSubmit(c.queue, 1, &si, c.fence) == VK_SUCCESS &&
+             vkWaitForFences(c.dev, 1, &c.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+    }
+    if (ok) {
+        void* mapped = nullptr;
+        if (vkMapMemory(c.dev, c.actC.mem, 0, obytes, 0, &mapped) == VK_SUCCESS) {
+            std::memcpy(out.data.data(), mapped, obytes);
             vkUnmapMemory(c.dev, c.actC.mem);
         } else {
             ok = false;

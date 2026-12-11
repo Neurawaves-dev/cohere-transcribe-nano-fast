@@ -360,6 +360,9 @@ public:
             rms_normalize(keys, model_.get(cross + ".k_norm.weight"), config_.head_dim, config_.eps);
             caches_.push_back({Matrix(capacity, self_width), Matrix(capacity, self_width), std::move(keys),
                                linear(memory, model_.get(cross + ".v_proj.weight"))});
+#ifdef NANO_VULKAN
+            vulkan_cross_upload(layer, caches_.back().cross_keys, caches_.back().cross_values);
+#endif
         }
     }
 
@@ -443,8 +446,27 @@ public:
             }
             std::copy(k.data.begin(), k.data.end(), cache.self_keys.row(position_));
             std::copy(v.data.begin(), v.data.end(), cache.self_values.row(position_));
-            const auto self_output = attention(q, cache.self_keys, cache.self_values, config_,
-                                               config_.kv_heads, position_);
+#ifdef NANO_VULKAN
+            vulkan_kv_append(layer, position_, k, v);
+#endif
+            Matrix self_output;
+            bool fused_self = false;
+#ifdef NANO_VULKAN
+            {
+                static const bool dec_attn_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_DECODE_ATTN");
+                    return e && e[0] == '1' && e[1] == '\0';  // opt-in: v1 measured slower (Entry 142)
+                }();
+                if (dec_attn_on && q.rows == 1) {
+                    fused_self = vulkan_decode_attention(
+                        q, layer, false, position_ + 1, config_.heads, config_.kv_heads, config_.head_dim, self_output);
+                }
+            }
+#endif
+            if (!fused_self) {
+                self_output = attention(q, cache.self_keys, cache.self_values, config_,
+                                        config_.kv_heads, position_);
+            }
             add_residual(x, linear(self_output, model_.get(self + ".o_proj.weight")));
 
             bool folded_q = false;
@@ -466,7 +488,23 @@ public:
                 q = linear(h, model_.get(cross + ".q_proj.weight"));
             }
             rms_normalize(q, model_.get(cross + ".q_norm.weight"), config_.head_dim, config_.eps);
-            const auto cross_output = attention(q, cache.cross_keys, cache.cross_values, config_, config_.heads, -1);
+            Matrix cross_output;
+            bool fused_cross = false;
+#ifdef NANO_VULKAN
+            {
+                static const bool dec_attn_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_DECODE_ATTN");
+                    return e && e[0] == '1' && e[1] == '\0';  // opt-in: v1 measured slower (Entry 142)
+                }();
+                if (dec_attn_on && q.rows == 1) {
+                    fused_cross = vulkan_decode_attention(
+                        q, layer, true, cache.cross_keys.rows, config_.heads, config_.heads, config_.head_dim, cross_output);
+                }
+            }
+#endif
+            if (!fused_cross) {
+                cross_output = attention(q, cache.cross_keys, cache.cross_values, config_, config_.heads, -1);
+            }
             add_residual(x, linear(cross_output, model_.get(cross + ".o_proj.weight")));
 
             h = x;
