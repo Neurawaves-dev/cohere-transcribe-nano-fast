@@ -408,7 +408,18 @@ public:
                     const char* e = std::getenv("NANO_VULKAN_GEMV_MULTI");
                     return !(e && e[0] == '0' && e[1] == '\0');
                 }();
-                if (gemv_multi_on && h.rows == 1) {
+                static const bool fold_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_GEMV_FOLD");
+                    return !(e && e[0] == '0' && e[1] == '\0');
+                }();
+                if (fold_on && x.rows == 1) {
+                    merged_qkv = vulkan_gemv_multi_norm(x, model_.get(path + ".self_norm.weight"), config_.eps,
+                        {{&model_.get(self + ".q_proj.weight"), nullptr},
+                         {&model_.get(self + ".k_proj.weight"), nullptr},
+                         {&model_.get(self + ".v_proj.weight"), nullptr}},
+                        {&q, &k, &v});
+                }
+                if (!merged_qkv && gemv_multi_on && h.rows == 1) {
                     merged_qkv = vulkan_gemv_multi(h,
                         {{&model_.get(self + ".q_proj.weight"), nullptr},
                          {&model_.get(self + ".k_proj.weight"), nullptr},
@@ -436,9 +447,24 @@ public:
                                                config_.kv_heads, position_);
             add_residual(x, linear(self_output, model_.get(self + ".o_proj.weight")));
 
-            h = x;
-            rms_normalize(h, model_.get(path + ".cross_norm.weight"), h.cols, config_.eps);
-            q = linear(h, model_.get(cross + ".q_proj.weight"));
+            bool folded_q = false;
+#ifdef NANO_VULKAN
+            {
+                static const bool fold_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_GEMV_FOLD");
+                    return !(e && e[0] == '0' && e[1] == '\0');
+                }();
+                if (fold_on && x.rows == 1) {
+                    folded_q = vulkan_gemv_multi_norm(x, model_.get(path + ".cross_norm.weight"), config_.eps,
+                        {{&model_.get(cross + ".q_proj.weight"), nullptr}}, {&q});
+                }
+            }
+#endif
+            if (!folded_q) {
+                h = x;
+                rms_normalize(h, model_.get(path + ".cross_norm.weight"), h.cols, config_.eps);
+                q = linear(h, model_.get(cross + ".q_proj.weight"));
+            }
             rms_normalize(q, model_.get(cross + ".q_norm.weight"), config_.head_dim, config_.eps);
             const auto cross_output = attention(q, cache.cross_keys, cache.cross_values, config_, config_.heads, -1);
             add_residual(x, linear(cross_output, model_.get(cross + ".o_proj.weight")));
@@ -453,7 +479,17 @@ public:
                     const char* e = std::getenv("NANO_VULKAN_GEMV_MULTI");
                     return !(e && e[0] == '0' && e[1] == '\0');
                 }();
-                if (gemv_multi_on && h.rows == 1) {
+                static const bool fold_on = [] {
+                    const char* e = std::getenv("NANO_VULKAN_GEMV_FOLD");
+                    return !(e && e[0] == '0' && e[1] == '\0');
+                }();
+                if (fold_on && x.rows == 1) {
+                    merged_gu = vulkan_gemv_multi_norm(x, model_.get(path + ".ffn_norm.weight"), config_.eps,
+                        {{&model_.get(path + ".ffn.gate_proj.weight"), nullptr},
+                         {&model_.get(path + ".ffn.up_proj.weight"), nullptr}},
+                        {&gate, &up});
+                }
+                if (!merged_gu && gemv_multi_on && h.rows == 1) {
                     merged_gu = vulkan_gemv_multi(h,
                         {{&model_.get(path + ".ffn.gate_proj.weight"), nullptr},
                          {&model_.get(path + ".ffn.up_proj.weight"), nullptr}},

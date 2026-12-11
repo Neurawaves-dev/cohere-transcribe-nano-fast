@@ -3058,6 +3058,26 @@ Ownership is disjoint; timed benchmarks stay serialized.
   consumers allow, norm-folded GEMV (C-D2), fused decode attention
   (C-D4), timestamps-mode verification of the resident path.
 
+## Entry 141 — Norm-folded GEMV (C-D2): exactness preserved, speed neutral
+
+- `gemv_fold.comp`: warp-per-row GEMV with in-kernel RMS scale
+  (subgroupAdd over x^2, eps via push-constant bits); weights quantized
+  from norm-folded FP32 rows (MSE scale search on folded values) into a
+  separate device-local cache keyed by weight tensor. lm_head stays on
+  the plain GEMV path (E42 lesson).
+- Decoder wiring: self QKV and FFN gate/up groups (merged) and cross-Q
+  try the folded path first (`NANO_VULKAN_GEMV_FOLD=0` disables), with
+  plain merged GEMV and host-norm fallbacks unchanged.
+- el steady-state A/B both orderings: decoder folded 0.948/0.948 s vs
+  unfolder 0.935/0.900 s — neutral within noise (host norm passes over
+  1024-vectors are cheap), transcripts identical.
+- Pinned corpus (fold on): **10.580 RTFx, 28/28 exact**
+  (`benchmarks/runs/native/native-pinned-vulkan11.jsonl`). Folded
+  quantization passes the full exactness gate on this corpus.
+- Next in queue: fused decode attention + device KV residency (C-D4),
+  async submission where consumers allow, full-resident timestamps
+  modes verification (boundary/ctc/forced on the Vulkan lane).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

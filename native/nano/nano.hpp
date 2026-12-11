@@ -36,6 +36,11 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
 bool vulkan_gemv_multi(const Matrix& x,
                        const std::vector<std::pair<const Tensor*, const Tensor*>>& weights_biases,
                        const std::vector<Matrix*>& outs);
+// Norm-folded multi GEMV (E42 analog): norm gains folded into quantized
+// weights at cache fill; in-kernel RMS scale from the raw input.
+bool vulkan_gemv_multi_norm(const Matrix& x, const Tensor& norm_w, float eps,
+                            const std::vector<std::pair<const Tensor*, const Tensor*>>& weights_biases,
+                            const std::vector<Matrix*>& outs);
 // Device-resident encoder FFN: norm -> gate/up GEMM -> fused bias+SiLU*mul ->
 // down GEMM in one submission (single upload/download per FFN).
 bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor& gate_w,

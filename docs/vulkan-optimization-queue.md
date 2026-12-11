@@ -82,3 +82,4 @@ runs until a milestone):
   transfers), async submission with deferred harvest (only where
   host consumers allow), norm-folded GEMV (C-D2), fused decode
   attention + KV residency (C-D4).
+- C-D2 norm-folded GEMV: implemented (Entry 141 in progress.md when committed); el decoder neutral within noise, corpus 28/28 exact with fold on. Kept default on, lm_head excluded.
