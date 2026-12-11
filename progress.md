@@ -2972,6 +2972,29 @@ Ownership is disjoint; timed benchmarks stay serialized.
   warp-per-row subgroup GEMV (C-D1), merged GEMV dispatches (C-D3),
   full resident encoder state (B-P1 completion).
 
+## Entry 137 — Warp-tile SGEMM v2 (A1) measured slower; tiled kernels remain best
+
+- Implemented `sgemm_wtile.comp`: 128x64 block tiles, BK=16,
+  256 threads (8 warps over 32x32 warp tiles), 4x4 thread tiles with
+  compile-time-unrolled indices (no dynamic shared-buffer selection),
+  float4 global->shared loads, single-buffered tiles. Selectable via
+  `NANO_VULKAN_KERNEL=wtile`; auto default unchanged (BK32/BK16 by K).
+- Same-session interleaved microbench (3 rotations, medians):
+  - 650x2304x768: tiled 30.3 ms (76 GF) | tiled32 40.1 (57) |
+    rb-64tile 41.6 (55) | **wtile 47.3 (49)**
+  - 315x768x2304: tiled 7.7 (145) | tiled32 6.9 (161) |
+    rb 7.9 (141) | **wtile 8.7 (128)**
+  Correct on all shapes/types. Two register-blocking generations
+  (dynamic-index RB, static-index warp-tile) both lose to the simple
+  16x16 tiled kernels on this driver/GPU at these shapes.
+- Verdict: **REJECT wtile as default** (kept env-selectable for future
+  shape/architecture tests). Auto-selection remains BK32 (K<=1024) /
+  BK16 (K>1024). Cross-session OpenBLAS absolutes vary wildly with
+  clock/thread state; only same-process interleaved ratios are used.
+- Next: full resident encoder state (B-P1): enc_attention and
+  enc_convolution resident variants sharing enc_state (snapshots only
+  at CTC/boundary + final), then async submission measurements.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

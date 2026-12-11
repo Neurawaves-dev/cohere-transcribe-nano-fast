@@ -15,6 +15,7 @@
 #include "shaders/sgemm_spv.h"
 #include "shaders/sgemm_tiled_spv.h"
 #include "shaders/sgemm_tiled32_spv.h"
+#include "shaders/sgemm_wtile_spv.h"
 #include "shaders/rms_norm_spv.h"
 #include "shaders/bias_silu_mul_spv.h"
 #include "shaders/sigmoid_mul_spv.h"
@@ -54,6 +55,7 @@ struct VkCtx {
     VkPipeline pipeline = nullptr;       // register-blocked 64x64-tile kernel
     VkPipeline pipeline_tiled = nullptr; // 16x16-tile kernel
     VkPipeline pipeline_tiled32 = nullptr; // 16x16-tile, BK=32 kernel
+    VkPipeline pipeline_wtile = nullptr;   // warp-tile 128x64, BK=16 kernel
     VkDescriptorPool desc_pool = nullptr;
     DevBuf actA, actC;                 // persistent activation buffers (grow-only)
     DevBuf staging;                    // host-visible staging for device-local acts
@@ -377,6 +379,23 @@ bool init(VkCtx& c) {
         vkDestroyShaderModule(c.dev, mod3, nullptr);
         if (pr3 != VK_SUCCESS) return fail();
     }
+    {
+        VkShaderModuleCreateInfo sci4{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        sci4.codeSize = sizeof(kSgemmWtileSpv);
+        sci4.pCode = kSgemmWtileSpv;
+        VkShaderModule mod4 = nullptr;
+        if (vkCreateShaderModule(c.dev, &sci4, nullptr, &mod4) != VK_SUCCESS) return fail();
+        VkPipelineShaderStageCreateInfo stage4{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        stage4.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage4.module = mod4;
+        stage4.pName = "main";
+        VkComputePipelineCreateInfo pci4{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pci4.stage = stage4;
+        pci4.layout = c.layout;
+        VkResult pr4 = vkCreateComputePipelines(c.dev, nullptr, 1, &pci4, nullptr, &c.pipeline_wtile);
+        vkDestroyShaderModule(c.dev, mod4, nullptr);
+        if (pr4 != VK_SUCCESS) return fail();
+    }
     VkDescriptorPoolSize dps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 256};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dpi.maxSets = 64;
@@ -696,13 +715,15 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
         const std::string kmode = kenv ? kenv : "";
         const bool rb = (kmode == "rb");
         const bool t32 = (kmode == "tiled32") || (kmode.empty() && K <= 1024);
+        const bool wt = (kmode == "wtile");
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+                          rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
         vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &c.desc_set, 0, nullptr);
         const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(N),
                                 static_cast<uint32_t>(K), 0};
         vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-        const uint32_t tile = rb ? 64 : 16;
+        const uint32_t tileM = rb ? 64 : (wt ? 128 : 16);
+        const uint32_t tileN = rb ? 64 : (wt ? 64 : 16);
         if (devlocal) {
             VkBufferCopy up{0, 0, xbytes};
             vkCmdCopyBuffer(c.cmd, c.staging.buf, c.actA.buf, 1, &up);
@@ -712,7 +733,7 @@ bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix&
             vkCmdPipelineBarrier(c.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
         }
-        vkCmdDispatch(c.cmd, (N + tile - 1) / tile, (M + tile - 1) / tile, 1);
+        vkCmdDispatch(c.cmd, (N + tileN - 1) / tileN, (M + tileM - 1) / tileM, 1);
         if (devlocal) {
             VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -882,14 +903,16 @@ bool vulkan_feed_forward(const Matrix& input, const Tensor& norm_w, const Tensor
             const std::string kmode = kenv ? kenv : "";
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
+            const bool wt = (kmode == "wtile");
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
             vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-            const uint32_t tile = rb ? 64 : 16;
-            vkCmdDispatch(c.cmd, (outN + tile - 1) / tile, (M + tile - 1) / tile, 1);
+            const uint32_t tileM = rb ? 64 : (wt ? 128 : 16);
+            const uint32_t tileN = rb ? 64 : (wt ? 64 : 16);
+            vkCmdDispatch(c.cmd, (outN + tileN - 1) / tileN, (M + tileM - 1) / tileM, 1);
         };
         // rms_norm: one workgroup per row
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_norm);
@@ -1104,14 +1127,16 @@ bool vulkan_convolution(const Matrix& input, const Tensor& norm_w, const Tensor&
             const std::string kmode = kenv ? kenv : "";
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
+            const bool wt = (kmode == "wtile");
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
             vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-            const uint32_t tile = rb ? 64 : 16;
-            vkCmdDispatch(c.cmd, (outN + tile - 1) / tile, (M + tile - 1) / tile, 1);
+            const uint32_t tileM = rb ? 64 : (wt ? 128 : 16);
+            const uint32_t tileN = rb ? 64 : (wt ? 64 : 16);
+            vkCmdDispatch(c.cmd, (outN + tileN - 1) / tileN, (M + tileM - 1) / tileM, 1);
         };
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_norm);
         vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_norm, 0, 1, &c.ds_norm, 0, nullptr);
@@ -1325,14 +1350,16 @@ bool vulkan_attention(const Matrix& input, const Tensor& norm_w, const Tensor& q
             const std::string kmode = kenv ? kenv : "";
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
+            const bool wt = (kmode == "wtile");
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
             vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-            const uint32_t tile = rb ? 64 : 16;
-            vkCmdDispatch(c.cmd, (outN + tile - 1) / tile, (M + tile - 1) / tile, 1);
+            const uint32_t tileM = rb ? 64 : (wt ? 128 : 16);
+            const uint32_t tileN = rb ? 64 : (wt ? 64 : 16);
+            vkCmdDispatch(c.cmd, (outN + tileN - 1) / tileN, (M + tileM - 1) / tileM, 1);
         };
         // norm
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_norm);
@@ -1578,14 +1605,16 @@ bool vulkan_enc_feed_forward(const Tensor& norm_w, const Tensor& gate_w, const T
             const std::string kmode = kenv ? kenv : "";
             const bool rb = (kmode == "rb");
             const bool t32 = (kmode == "tiled32") || (kmode.empty() && Kdim <= 1024);
+            const bool wt = (kmode == "wtile");
             vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              rb ? c.pipeline : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled));
+                              rb ? c.pipeline : (wt ? c.pipeline_wtile : (t32 ? c.pipeline_tiled32 : c.pipeline_tiled)));
             vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout, 0, 1, &set, 0, nullptr);
             const uint32_t pc[4] = {static_cast<uint32_t>(M), static_cast<uint32_t>(outN),
                                     static_cast<uint32_t>(Kdim), 0};
             vkCmdPushConstants(c.cmd, c.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-            const uint32_t tile = rb ? 64 : 16;
-            vkCmdDispatch(c.cmd, (outN + tile - 1) / tile, (M + tile - 1) / tile, 1);
+            const uint32_t tileM = rb ? 64 : (wt ? 128 : 16);
+            const uint32_t tileN = rb ? 64 : (wt ? 64 : 16);
+            vkCmdDispatch(c.cmd, (outN + tileN - 1) / tileN, (M + tileM - 1) / tileM, 1);
         };
         vkCmdBindPipeline(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipe_norm);
         vkCmdBindDescriptorSets(c.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.layout_norm, 0, 1, &c.ds_norm, 0, nullptr);
