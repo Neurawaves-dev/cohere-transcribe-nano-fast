@@ -26,6 +26,11 @@ private:
 Matrix linear(const Matrix& x, const Tensor& weight, const Tensor* bias = nullptr);
 bool panel_gate_up_silu(const Matrix& x, const Tensor& wg, const Tensor& wu,
                         const Tensor& bg, const Tensor& bu, Matrix& y);
+#ifdef NANO_VULKAN
+// Vulkan compute lane: SGEMM over cached device weights (see vulkan_gemm.cpp).
+void configure_vulkan();
+bool vulkan_linear(const Matrix& x, const Tensor& w, const Tensor* bias, Matrix& y);
+#endif
 #ifdef NANO_CUDA
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->
 // SiLU -> down GEMM with a single host round-trip per module.

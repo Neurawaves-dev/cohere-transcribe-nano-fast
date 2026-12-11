@@ -22,6 +22,9 @@ namespace nano {
 #ifdef NANO_CUDA
 bool cuda_linear(const Matrix&, const Tensor&, const Tensor*, Matrix&);
 #endif
+#ifdef NANO_VULKAN
+bool vulkan_linear(const Matrix&, const Tensor&, const Tensor*, Matrix&);
+#endif
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 static void read_exact(std::ifstream& f, void* data, std::size_t size) {
@@ -387,6 +390,9 @@ Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
     Matrix y(x.rows, w.shape[0]);
 #ifdef NANO_CUDA
     if (w.resident && cuda_linear(x,w,bias,y)) return y;
+#endif
+#ifdef NANO_VULKAN
+    if (w.resident && vulkan_linear(x,w,bias,y)) return y;
 #endif
     if (x.rows==1) {
         // Single-token decoder steps are matrix-vector products: route them to

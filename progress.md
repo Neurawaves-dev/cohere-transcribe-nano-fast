@@ -2796,6 +2796,35 @@ Ownership is disjoint; timed benchmarks stay serialized.
   best-of-Lt library path is at the sustainable
   throughput for encoder GEMM/AV shapes. E50 stands.
 
+## Entry 129 — Vulkan SGEMM lane v2 (tiled, transposed cache, persistent buffers)
+
+- New lane behind `--device vulkan` (env/build `NANO_VULKAN=ON`):
+  minimal Vulkan 1.0 compute backend in `native/nano/vulkan_gemm.cpp`
+  dispatching from `linear()` for multi-row GEMMs; CPU fallback elsewhere.
+  Shader: `native/nano/shaders/sgemm.comp` (embedded SPIR-V header).
+- v1 naive kernel measured (test harness
+  `benchmarks/prototypes/vulkan_sgemm_test.cpp`): correct but ~1 ms/call
+  fixed overhead (per-call allocations/descriptor resets/fence), 31 GFLOPS
+  at 650x2304x768. Two portability bugs found+fixed via the harness:
+  shader-stage flag enums, and host-visible weight cache OOM
+  (weights moved to device-local memory via staging copies).
+- v2 ports the beneficial CUDA lessons: E36-style **transposed weight
+  cache** [K][N] in device-local memory, **16x16 shared-memory tiled**
+  kernel (BK=16), and **persistent** activation buffers, descriptor set,
+  command buffer, and fence (E41-style residency for the GEMM call).
+  Correctness: exact vs CPU reference on all test shapes (maxerr ~1e-6).
+  Microbench (20 reps, incl. upload/download/sync):
+  - 650x2304x768: Vulkan 33.2 ms (69 GFLOPS) vs OpenBLAS 27.2 ms (85)
+  - 315x768x2304: Vulkan 14.2 ms (79 GFLOPS) vs OpenBLAS 21.0 ms (53) — wins
+  - Small-shape overhead: ~0.04-0.07 ms/call (was ~1 ms)
+- Runtime (el clip, resident JSONL steady-state medians): encoder
+  Vulkan 4.93 s vs CPU 3.71 s, transcripts identical/exact. Remaining gap:
+  register blocking (2x2/4x4 thread tiles), async submission without
+  per-call fence waits, and device-resident encoder activations (E41 port).
+- Verdict: **KEEP as experimental lane** (default off; CPU/CUDA unchanged).
+  Next: apples-to-apples corpus comparison vs CrispASR Vulkan under the
+  pinned harness + exactness gates.
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,

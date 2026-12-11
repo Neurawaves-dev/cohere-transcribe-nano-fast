@@ -1,0 +1,35 @@
+#include <cstdint>
+#include "nano.hpp"
+#include <cstdio>
+#include <cmath>
+#include <vector>
+#include <chrono>
+#include <cblas.h>
+namespace nano { void configure_vulkan(); bool vulkan_linear(const Matrix&, const Tensor&, const Tensor*, Matrix&); }
+static uint32_t s=12345; static float fr(){ s=s*1664525u+1013904223u; return ((s>>8)&0xffffff)/16777216.f-0.5f; }
+int main(){
+    nano::configure_vulkan();
+    for (auto [M,N,K] : {std::tuple{37,65,129}, {650,2304,768}, {315,768,2304}, {16,16,16}}) {
+        nano::Matrix x(M,K); static std::vector<nano::Tensor*> keep; auto* wp=new nano::Tensor(); keep.push_back(wp); nano::Tensor& w=*wp; w.shape={N,K}; w.data.resize((size_t)N*K); w.resident=true;
+        for (auto& v:x.data) v=fr(); for (auto& v:w.data) v=fr()*0.1f;
+        nano::Matrix y(M,N);
+        bool ok = nano::vulkan_linear(x, w, nullptr, y);
+        double maxerr=0, refmax=0; int bad=0, shown=0;
+        for(int m=0;m<M;m++) for(int n=0;n<N;n++){ double a=0; for(int k=0;k<K;k++) a+=(double)x.data[(size_t)m*K+k]*w.data[(size_t)n*K+k]; double e=std::abs(a-y.data[(size_t)m*N+n]); maxerr=std::max(maxerr,e); refmax=std::max(refmax,std::abs(a)); if(e<=1e-3 && M<=16) printf("  GOOD m=%d n=%d got=%.4g ref=%.4g\n",m,n,(double)y.data[(size_t)m*N+n],a); if(e>1e-3){bad++; if(shown<5){printf("  bad m=%d n=%d got=%.4g ref=%.4g\n",m,n,(double)y.data[(size_t)m*N+n],a); shown++;}} }
+        printf("M=%d N=%d K=%d ok=%d bad=%d/%d maxerr=%.3g refmax=%.3g\n",M,N,K,(int)ok,bad,M*N,maxerr,refmax);
+        {
+            const int REPS=20;
+            nano::Matrix y2(M,N);
+            auto t0=std::chrono::steady_clock::now();
+            for(int r=0;r<REPS;r++) nano::vulkan_linear(x,w,nullptr,y2);
+            double vms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count()/REPS;
+            std::vector<float> cy((size_t)M*N);
+            auto t2=std::chrono::steady_clock::now();
+            for(int r=0;r<REPS;r++) cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,M,N,K,1.f,x.data.data(),K,w.data.data(),K,0.f,cy.data(),N);
+            double cms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t2).count()/REPS;
+            double gf=2.0*M*N*K;
+            printf("  timing vulkan %.3f ms (%.0f GFLOPS) vs cblas %.3f ms (%.0f GFLOPS) ratio %.2f\n", vms, gf/vms/1e6, cms, gf/cms/1e6, vms/cms);
+        }
+    }
+    return 0;
+}

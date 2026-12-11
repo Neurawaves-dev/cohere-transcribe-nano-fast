@@ -16,6 +16,9 @@
 #ifdef NANO_CUDA
 namespace nano { void configure_cuda(); }
 #endif
+#ifdef NANO_VULKAN
+namespace nano { void configure_vulkan(); }
+#endif
 namespace {
 using json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
@@ -188,6 +191,10 @@ int main(int argc,char** argv) {
         if (device!="cpu") {
 #ifdef NANO_CUDA
             if (device=="cuda") nano::configure_cuda();
+            else
+#endif
+#ifdef NANO_VULKAN
+            if (device=="vulkan") nano::configure_vulkan();
             else
 #endif
             throw std::invalid_argument("Device unavailable in this build: "+device);
