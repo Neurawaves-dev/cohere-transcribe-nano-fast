@@ -273,7 +273,10 @@ matched the bundled verbatim reference.
 
 ## License
 
-The code in this repository is released under the MIT License — see
-[`LICENSE`](LICENSE). Third-party components, model weights, corpora, and
-generated narration/video assets remain under their respective upstream terms
-and licenses and are not covered by this repository's MIT license.
+[MITNC-1.0](LICENSES/LicenseRef-MITNC-1.0.txt) applies only to the
+project-owned contributions listed in the [license scope](docs/licensing.md).
+Those portions are source-available, not OSI open source. Earlier
+[MIT permissions](LICENSES/MIT.txt) remain in effect. Other project-owned
+code previously under MIT and outside that scope stays under MIT.
+Third-party code and model materials, benchmarks, and media are not
+relicensed by this change; see the [attributions](docs/licensing.md#third-party-material-and-other-exclusions).
