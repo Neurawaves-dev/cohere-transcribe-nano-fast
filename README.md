@@ -34,11 +34,11 @@ Ctrl+R run · Ctrl+T theme · Ctrl+F focus · Ctrl+E export. Chunk-level partial
 
 Target: i7-10750H, GTX 1650 Ti Mobile (4 GB, no Tensor Cores). B=1.
 
-![Historical checkpoint-path warm wall RTFx: initial CPU 2.109×, E27 CPU 12.535×, E50 CUDA 112.35×; 28 text-only clips, all 28 exact](docs/assets/checkpoint-throughput.svg)
+![Published warm wall RTFx: checkpoint 28-clip corpus CPU 2.109× and 12.535×, CUDA 112.35×; separate packed Q8 E151 single-clip median 200.71×](docs/assets/checkpoint-throughput.svg)
 
-[CPU baseline](benchmarks/runs/native/native-pinned-cpu.jsonl) · [E27](benchmarks/runs/native/native-pinned-cpu-gateup-samesession.jsonl) · [E50](benchmarks/runs/native/native-pinned-cuda-ptrcache.jsonl)
+[CPU baseline](benchmarks/runs/native/native-pinned-cpu.jsonl) · [E27](benchmarks/runs/native/native-pinned-cpu-gateup-samesession.jsonl) · [E50](benchmarks/runs/native/native-pinned-cuda-ptrcache.jsonl) · [E151 packed Q8](benchmarks/runs/native/cuda-q8-151.jsonl) · [Benchmark conditions](docs/benchmarks.md).
 
-Packed Q8 [E151](benchmarks/runs/native/cuda-q8-151.jsonl): **200.71×** warm wall median (127.944 ms), one 25.68 s English clip, boundary mode, six warm requests, one host thread; text + 41 intervals matched. Separate packed-Q8 corpus screen: **26/28** exact official transcripts. [Benchmark conditions and reproduction](docs/benchmarks.md).
+E151 **200.71×** is a single-clip median, not corpus throughput. Separate packed-Q8 corpus screen: **26/28** exact official transcripts.
 
 ## Scope
 

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="372" viewBox="0 0 960 372" role="img" aria-labelledby="title desc">
-  <title id="title">Historical native checkpoint throughput on the pinned 28-clip corpus</title>
-  <desc id="desc">Batch one, text only, six host threads. Aggregate warm wall RTFx: initial native CPU 2.109, E27 opt-in panel CPU 12.535, E50 CUDA 112.35. All three matched 28 of 28 official transcripts. Separate recorded sessions, not matched speedup evidence or packed Q8 results.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="548" viewBox="0 0 960 548" role="img" aria-labelledby="title desc">
+  <title id="title">Published checkpoint corpus and packed Q8 single-clip throughput</title>
+  <desc id="desc">Batch one, text only, six host threads. Aggregate warm wall RTFx: initial native CPU 2.109, E27 opt-in panel CPU 12.535, E50 CUDA 112.35. All three matched 28 of 28 official transcripts. Separate recorded sessions, not matched speedup evidence. E151 packed Q8: 200.71 median warm wall RTFx, 127.944 ms, one 25.68-second English clip with boundary timing, one host thread, six warm requests. Saved text and 41 word intervals matched. Different workload; packed corpus screen was 26/28 exact official transcripts.</desc>
   <defs>
     <linearGradient id="cpu" x2="1" y2="0">
       <stop stop-color="#5688e8"/><stop offset="1" stop-color="#91bbff"/>
@@ -46,5 +46,18 @@
     <text x="520" y="323" fill="#d4def0" font-size="14" text-anchor="middle">Aggregate warm wall RTFx</text>
     <path d="M33 336H927" stroke="#314158"/>
     <text x="33" y="356" fill="#a4b5cd" font-size="12.5">Same corpus, separate sessions. Not packed Q8 or a matched cross-session speedup.</text>
+  </g>
+  <rect x="1" y="386" width="958" height="160" rx="16" fill="#152b31" stroke="#3c7267" stroke-width="2"/>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <text x="33" y="415" fill="#89edcc" font-size="13" font-weight="700" letter-spacing="1.7">PACKED Q8_0 / E151 · SINGLE CLIP</text>
+    <text x="925" y="415" fill="#a6c9c2" font-size="13" text-anchor="end">Record commit: 2026-12-30</text>
+    <text x="33" y="474" fill="#89edcc" font-size="51" font-weight="750">200.71×</text>
+    <text x="35" y="498" fill="#d2e9e2" font-size="14">Median warm wall RTFx</text>
+    <path d="M314 434V501" stroke="#38635d"/>
+    <text x="338" y="446" fill="#e7f4ef" font-size="17" font-weight="600">127.944 ms median · GTX 1650 Ti (4 GB, SM75)</text>
+    <text x="338" y="473" fill="#b8d6d0" font-size="15">25.68 s English · boundary timing · B=1 · 1 host thread · 6 warm runs</text>
+    <text x="338" y="497" fill="#b8d6d0" font-size="15">Saved text and all 41 word intervals matched</text>
+    <path d="M33 513H927" stroke="#38635d"/>
+    <text x="33" y="533" fill="#a6c9c2" font-size="12.5">Separate single-clip workload, not a 28-clip aggregate. Packed Q8 corpus screen: 26/28 official text matches.</text>
   </g>
 </svg>
