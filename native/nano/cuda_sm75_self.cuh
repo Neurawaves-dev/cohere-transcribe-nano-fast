@@ -1,9 +1,9 @@
 // 16 warps consume alternate K rows. Two warps handle each of the eight
 // original value stripes, issuing the V reads while scores are in flight.
 template <int Chunks, bool Fuse>
-__global__ void q8_sm75_self(const float* query, float* k, float* v, const float* gain, const int* position,
-                             float* out, float* maxima, float* totals, const float* co, const float* sn,
-                             const float* kgain) {
+__device__ __forceinline__ void sm75_self_impl(const float* query, float* k, float* v, const float* gain,
+                                               const int* position, float* out, float* maxima, float* totals,
+                                               const float* co, const float* sn, const float* kgain) {
     const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
     const int start = (blockIdx.x % Chunks) * 128, head = blockIdx.x / Chunks;
     const int pos = *position;
@@ -144,4 +144,22 @@ __global__ void q8_sm75_self(const float* query, float* k, float* v, const float
             totals[blockIdx.x] = sum;
         }
     }
+}
+
+// A second resident CTA matters above 16 blocks. For one chunk that
+// register constraint causes spills. Leave its compiler budget alone.
+template <int Chunks, bool Fuse>
+__global__ __launch_bounds__(512, 2) void q8_sm75_self(const float* query, float* k, float* v,
+                                                       const float* gain, const int* position, float* out,
+                                                       float* maxima, float* totals, const float* co,
+                                                       const float* sn, const float* kgain) {
+    static_assert(Chunks >= 2 && Chunks <= 4);
+    sm75_self_impl<Chunks, Fuse>(query, k, v, gain, position, out, maxima, totals, co, sn, kgain);
+}
+
+template <bool Fuse>
+__global__ void q8_sm75_self_one(const float* query, float* k, float* v, const float* gain,
+                                 const int* position, float* out, float* maxima, float* totals,
+                                 const float* co, const float* sn, const float* kgain) {
+    sm75_self_impl<1, Fuse>(query, k, v, gain, position, out, maxima, totals, co, sn, kgain);
 }

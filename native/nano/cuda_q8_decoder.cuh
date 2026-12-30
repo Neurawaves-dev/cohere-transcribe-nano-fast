@@ -190,7 +190,13 @@ class Q8Decoder {
     const float* final_gain = nullptr;
     cudaStream_t stream = nullptr;
     // Keyed by cross/self 128-frame chunk counts. Exact lengths are device inputs.
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+    // Bucket 5 is the grouped prompt. Keep a separate entry for a
+    // different template using the stock single-position prompt graph.
+    cudaGraphExec_t graph[4][6]{};
+#else
     cudaGraphExec_t graph[4][5]{};
+#endif
     int active_frames = 0;
     size_t captures = 0, replays = 0, reads = 0, handoffs = 0;
     bool ready = false;
@@ -237,7 +243,71 @@ class Q8Decoder {
         ready = true;
     }
 
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+    // Only the six-token template uses this graph. The five forced
+    // positions share weights, while causal cache writes stay in order.
+    // Cross K/V construction is finished, so bridge storage is now free.
+    void prefill() {
+        constexpr int m = 5, w = 1024;
+        State* s = arena.data<State>();
+        int* positions = s->sequence + 2 + context - m;
+        float* x = s->bridge;
+        float* h = x + m*w;
+        float* qkv = h + m*w;
+        float* attn = qkv + m*2*w;
+        float* gate = attn + m*w;
+        static_assert(8*m <= frames);
+        const int cross_chunks = (active_frames+127)/128;
+        auto norm = [&](const float* gain) {
+            for (int j=0; j<m; ++j)
+                q8_sm75_norm<<<1,128,0,stream>>>(x+j*w,h+j*w,gain);
+        };
+        q8_sm75_prompt_input<<<m,256,0,stream>>>(embedding,s->sequence+1,positions,x);
+        for (int i=0; i<layers; ++i) {
+            const auto& l = layer[i];
+            norm(l.sn);
+            if (i==layers-1) {
+                q8_sm75_proj<Q8MV::QKV,w,true,m><<<256,128,0,stream>>>(l.k,l.v,{},h,qkv);
+                for (int j=0; j<m; ++j)
+                    decoder_cache_write<<<4,128,0,stream>>>(qkv+j*w,qkv+j*w+512,s->self_k[i],s->self_v[i],
+                        l.kn,s->rotor[0],s->rotor[1],128,eps,positions+j);
+                break;
+            }
+            q8_sm75_proj<Q8MV::QKV,w,true,m><<<512,128,0,stream>>>(l.q,l.k,l.v,h,qkv);
+            for (int j=0; j<m; ++j)
+                q8_sm75_self_one<true><<<8,512,0,stream>>>(qkv+2*j*w,s->self_k[i],s->self_v[i],
+                    l.qn,positions+j,attn+j*w,s->mx,s->sum,s->rotor[0],s->rotor[1],l.kn);
+            q8_sm75_proj<Q8MV::Residual,w,false,m><<<256,128,0,stream>>>(l.o,{},{},attn,x);
+            norm(l.cn);
+            q8_sm75_proj<Q8MV::Linear,w,true,m><<<256,128,0,stream>>>(l.cq,{},{},h,qkv);
+            auto attend = [&](auto count) {
+                constexpr int n = decltype(count)::value;
+                for (int j=0; j<m; ++j) {
+                    q8_cross128<n><<<8*n,512,0,stream>>>(qkv+j*w,s->cross_k[i],s->cross_v[i],l.cqn,
+                        s->sequence,n == 1 ? attn+j*w : s->partial,s->mx,s->sum);
+                    if constexpr (n != 1)
+                        attn_fused2_reduce<<<8,128,0,stream>>>(s->partial,s->mx,s->sum,attn+j*w,8,128,n);
+                }
+            };
+            switch (cross_chunks) {
+                case 1: attend(std::integral_constant<int,1>{}); break;
+                case 2: attend(std::integral_constant<int,2>{}); break;
+                case 3: attend(std::integral_constant<int,3>{}); break;
+                default: attend(std::integral_constant<int,4>{}); break;
+            }
+            q8_sm75_proj<Q8MV::Residual,w,false,m><<<256,128,0,stream>>>(l.co,{},{},attn,x);
+            norm(l.fn);
+            q8_sm75_proj<Q8MV::SwiGLU,w,true,m><<<1536,128,0,stream>>>(l.gate,l.up,{},h,gate);
+            q8_sm75_proj<Q8MV::Residual,3072,false,m><<<256,128,0,stream>>>(l.down,{},{},gate,x);
+        }
+        check(cudaGetLastError(), "submit SM75 prompt prefill");
+    }
+#endif
+
     void step(Q8Engine& engine, int bucket) {
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if (bucket == 5) { prefill(); return; }
+#endif
         State* s = arena.data<State>();
         int* cursor = s->sequence+1;
         const int chunks = std::max(1,bucket), cross_chunks = (active_frames+127)/128;
@@ -265,7 +335,7 @@ class Q8Decoder {
                 engine.mv<Q8MV::QKV,true>(w.q,s->h,s->qkv,w.k,w.v,1,stream);
 #ifdef NANO_CUDA_SM75_EXPERIMENT
             const bool fast_self = !cache_only && engine.fast_self();
-            if (!fast_self || chunks > 2)
+            if (!fast_self)
 #endif
                 decoder_cache_write<<<4,128,0,stream>>>(s->qkv+1024,s->qkv+1536,s->self_k[i],s->self_v[i],
                 w.kn,s->rotor[0],s->rotor[1],128,eps,cursor);
@@ -274,11 +344,14 @@ class Q8Decoder {
             if (fast_self) {
                 auto attend_self = [&](auto count) {
                     constexpr int n = decltype(count)::value;
-                    q8_sm75_self<n,(n<=2)><<<8*n,512,0,stream>>>(s->qkv,s->self_k[i],s->self_v[i],
+                    q8_sm75_self<n,true><<<8*n,512,0,stream>>>(s->qkv,s->self_k[i],s->self_v[i],
                         w.qn,cursor,n == 1 ? s->attn : s->partial,s->mx,s->sum,s->rotor[0],s->rotor[1],w.kn);
                 };
                 switch (chunks) {
-                    case 1: attend_self(std::integral_constant<int,1>{}); break;
+                    case 1:
+                        q8_sm75_self_one<true><<<8,512,0,stream>>>(s->qkv,s->self_k[i],s->self_v[i],w.qn,
+                            cursor,s->attn,s->mx,s->sum,s->rotor[0],s->rotor[1],w.kn);
+                        break;
                     case 2: attend_self(std::integral_constant<int,2>{}); break;
                     case 3: attend_self(std::integral_constant<int,3>{}); break;
                     default: attend_self(std::integral_constant<int,4>{}); break;
@@ -382,7 +455,11 @@ public:
         check(cudaMemcpy(s->sequence,initial,(plen+2)*sizeof(int),cudaMemcpyHostToDevice),"seed Q8 prompt");
         const char* flag = std::getenv("NANO_CUDA_Q8_GRAPH");
         const bool eager = flag && std::strcmp(flag,"0")==0;
-        for (int i = 1; i < plen; ++i) submit(engine,0,eager);
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if (engine.fast_prompt(plen)) submit(engine,5,eager);
+        else
+#endif
+            for (int i = 1; i < plen; ++i) submit(engine,0,eager);
         // Two-token bursts never cross a 128-key boundary and discard
         // at most one unused step after the first EOS.
         for (int pos = plen-1, end = pos+limit; pos < end;) {

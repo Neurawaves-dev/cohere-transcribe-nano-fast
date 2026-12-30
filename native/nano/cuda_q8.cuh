@@ -350,6 +350,7 @@ __global__ void q8_embedding_row(Q8View emb, int id, float* x, const int* sequen
 #include "cuda_sm75_softmax.cuh"
 #include "cuda_sm75_norm.cuh"
 #include "cuda_sm75_gelu.cuh"
+#include "cuda_sm75_prompt.cuh"
 #endif
 
 #ifndef NANO_Q8_KERNELS_ONLY
@@ -373,7 +374,7 @@ class Q8Engine {
 
 #ifdef NANO_CUDA_SM75_EXPERIMENT
     // Read once, before graph capture. The graph always replays the same kernels.
-    enum class Mode { Stock, All, R4, Warp, Norm, Self, Gelu };
+    enum class Mode { Stock, All, R4, Warp, Norm, Self, Gelu, Prompt, Proj };
     const Mode mode = [] {
         const char* s = std::getenv("NANO_CUDA_SM75");
         if (!s || !std::strcmp(s,"0")) return Mode::Stock;
@@ -383,11 +384,14 @@ class Q8Engine {
         if (!std::strcmp(s,"norm")) return Mode::Norm;
         if (!std::strcmp(s,"self")) return Mode::Self;
         if (!std::strcmp(s,"gelu")) return Mode::Gelu;
+        if (!std::strcmp(s,"prompt")) return Mode::Prompt;
+        if (!std::strcmp(s,"proj")) return Mode::Proj;
         std::fprintf(stderr,"Unknown NANO_CUDA_SM75 mode, using stock kernels\n");
         return Mode::Stock;
     }();
     size_t warp_calls = 0, warp_long = 0, warp_disabled = 0, warp_no_lt = 0;
     size_t norm_submissions = 0, self_submissions = 0, gelu_calls = 0;
+    size_t prompt_groups = 0, proj_submissions = 0;
     DeviceBuffer erf_table;
     size_t r4_calls[513] = {}, r4_fallbacks = 0, r4_short_tails = 0;
 
@@ -420,11 +424,14 @@ public:
         if (matrices && mode != Mode::Stock) {
             const char* requested = mode == Mode::All ? "all" : mode == Mode::R4 ? "r4" :
                                     mode == Mode::Warp ? "warp" : mode == Mode::Norm ? "norm" :
-                                    mode == Mode::Self ? "self" : "gelu";
+                                    mode == Mode::Self ? "self" : mode == Mode::Gelu ? "gelu" :
+                                    mode == Mode::Prompt ? "prompt" : "proj";
             std::fprintf(stderr,"CUDA SM75 requested=%s warp_calls=%zu warp_long=%zu warp_disabled=%zu "
-                                "warp_no_lt=%zu norm_submissions=%zu self_submissions=%zu gelu_calls=%zu r4_outside_1_512=%zu "
+                                "warp_no_lt=%zu norm_submissions=%zu self_submissions=%zu gelu_calls=%zu "
+                                "prompt_groups=%zu proj_submissions=%zu r4_outside_1_512=%zu "
                                 "r4_short_tails=%zu r4_calls_by_frames=",
-                         requested,warp_calls,warp_long,warp_disabled,warp_no_lt,norm_submissions,self_submissions,gelu_calls,r4_fallbacks,r4_short_tails);
+                         requested,warp_calls,warp_long,warp_disabled,warp_no_lt,norm_submissions,self_submissions,gelu_calls,
+                         prompt_groups,proj_submissions,r4_fallbacks,r4_short_tails);
             for (int m=1; m<=512; ++m) if (r4_calls[m]) std::fprintf(stderr,"%d:%zu,",m,r4_calls[m]);
             std::fputc('\n',stderr);
         }
@@ -442,6 +449,12 @@ public:
         else if (!online) ++warp_disabled;
         else if (rows > 384) ++warp_long;
         else ++warp_no_lt;
+    }
+
+    bool fast_prompt(int plen) {
+        if (plen != 6 || (mode != Mode::All && mode != Mode::Prompt)) return false;
+        ++prompt_groups;
+        return true;
     }
 
     bool fast_self() {
@@ -575,6 +588,17 @@ public:
     template<Q8MV Op, bool Swizzled = false>
     void mv(Q8View a, const float* x, float* y, Q8View b = {}, Q8View c = {}, int rows = 1, cudaStream_t stream = nullptr) {
         const dim3 grid((a.n+b.n+c.n)/4, rows);
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if constexpr (Swizzled && Op != Q8MV::Residual) {
+            if ((mode == Mode::All || mode == Mode::Proj) && rows == 1 && a.k == 1024 && a.n < 16384) {
+                q8_sm75_proj<Op,1024,true,1><<<grid,128,0,stream>>>(a,b,c,x,y);
+                check(cudaGetLastError(), "launch SM75 decoder projection");
+                ++proj_submissions;
+                ++vectors;
+                return;
+            }
+        }
+#endif
         if (a.k == 1024) q8_matvec<Op,1024,Swizzled><<<grid,128,0,stream>>>(a,b,c,x,y);
         else if (!Swizzled && a.k == 3072) q8_matvec<Op,3072><<<grid,128,0,stream>>>(a,b,c,x,y);
         else throw std::runtime_error("Unsupported CUDA Q8 decoder width");
