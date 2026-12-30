@@ -1,6 +1,6 @@
 # B=1 benchmark reference
 
-[Home](../README.md) · [Setup](getting-started.md) · [Audit](repository-audit.md)
+[Home](../README.md) · [Setup](getting-started.md) · [Audit](repository-audit.md) · [Optimization contributions and latency accounting](optimization-results.md)
 
 ## Read a result
 

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="352" viewBox="0 0 960 352" role="img" aria-labelledby="title desc">
+<title id="title">Median-wall latency composition by runtime</title>
+<desc id="desc">Each row is normalized to its own measured wall time. CPU and CUDA checkpoint 28-clip aggregates without timestamps; Q8 separate single-clip boundary run. Encoder and decoder dominate. Host stage timing may account asynchronous work in later stages.</desc>
+<rect x="1" y="1" width="958" height="350" rx="16" fill="#101827" stroke="#314158" stroke-width="2"/>
+<g font-family="Inter, Segoe UI, Arial, sans-serif">
+<text x="29" y="35" fill="#86e2c0" font-size="12" font-weight="700" text-anchor="start">WALL CLOCK ACCOUNTING</text>
+<text x="29" y="65" fill="#f3f7ff" font-size="25" font-weight="700" text-anchor="start">Where the measured latency goes</text>
+<text x="29" y="89" fill="#aebed4" font-size="14" font-weight="400" text-anchor="start">Independent normalized rows · distinct workloads · not absolute time comparison</text>
+<text x="29" y="125" fill="#e9f0ff" font-size="14.5" font-weight="700" text-anchor="start">CPU E27 · 28 clips</text>
+<text x="29" y="144" fill="#a7bacf" font-size="12.5" font-weight="400" text-anchor="start">38.963 s total wall</text>
+<rect x="250.000" y="113" width="458.974" height="29" fill="#8caafa"/>
+<text x="479.487" y="133" fill="#0c1929" font-size="13" font-weight="700" text-anchor="middle">69.0%</text>
+<rect x="708.974" y="113" width="202.589" height="29" fill="#62d4b2"/>
+<text x="810.268" y="133" fill="#0c1929" font-size="13" font-weight="700" text-anchor="middle">30.5%</text>
+<rect x="911.563" y="113" width="3.358" height="29" fill="#d4b06e"/>
+<rect x="914.921" y="113" width="0.079" height="29" fill="#7889a4"/>
+<text x="29" y="186" fill="#e9f0ff" font-size="14.5" font-weight="700" text-anchor="start">CUDA E50 · 28 clips</text>
+<text x="29" y="205" fill="#a7bacf" font-size="12.5" font-weight="400" text-anchor="start">4.347 s total wall</text>
+<rect x="250.000" y="174" width="357.147" height="29" fill="#8caafa"/>
+<text x="428.573" y="194" fill="#0c1929" font-size="13" font-weight="700" text-anchor="middle">53.7%</text>
+<rect x="607.147" y="174" width="302.384" height="29" fill="#62d4b2"/>
+<text x="758.339" y="194" fill="#0c1929" font-size="13" font-weight="700" text-anchor="middle">45.5%</text>
+<rect x="909.531" y="174" width="4.677" height="29" fill="#d4b06e"/>
+<rect x="914.208" y="174" width="0.792" height="29" fill="#7889a4"/>
+<text x="29" y="247" fill="#e9f0ff" font-size="14.5" font-weight="700" text-anchor="start">Packed Q8 E151 · 1 clip</text>
+<text x="29" y="266" fill="#a7bacf" font-size="12.5" font-weight="400" text-anchor="start">127.944 ms median wall</text>
+<rect x="250.000" y="235" width="382.551" height="29" fill="#8caafa"/>
+<text x="441.276" y="255" fill="#0c1929" font-size="13" font-weight="700" text-anchor="middle">57.5%</text>
+<rect x="632.551" y="235" width="267.458" height="29" fill="#62d4b2"/>
+<text x="766.280" y="255" fill="#0c1929" font-size="13" font-weight="700" text-anchor="middle">40.2%</text>
+<rect x="900.010" y="235" width="8.874" height="29" fill="#d4b06e"/>
+<rect x="908.884" y="235" width="5.331" height="29" fill="#d38fd0"/>
+<rect x="914.215" y="235" width="0.785" height="29" fill="#7889a4"/>
+<rect x="29" y="304" width="13" height="13" rx="2" fill="#8caafa"/>
+<text x="48" y="315" fill="#c7d4e7" font-size="13" font-weight="400" text-anchor="start">Encoder</text>
+<rect x="206" y="304" width="13" height="13" rx="2" fill="#62d4b2"/>
+<text x="225" y="315" fill="#c7d4e7" font-size="13" font-weight="400" text-anchor="start">Decoder</text>
+<rect x="383" y="304" width="13" height="13" rx="2" fill="#d4b06e"/>
+<text x="402" y="315" fill="#c7d4e7" font-size="13" font-weight="400" text-anchor="start">Read + features</text>
+<rect x="560" y="304" width="13" height="13" rx="2" fill="#d38fd0"/>
+<text x="579" y="315" fill="#c7d4e7" font-size="13" font-weight="400" text-anchor="start">Alignment</text>
+<rect x="737" y="304" width="13" height="13" rx="2" fill="#7889a4"/>
+<text x="756" y="315" fill="#c7d4e7" font-size="13" font-weight="400" text-anchor="start">Residual</text>
+<text x="29" y="339" fill="#aebed4" font-size="12.5" font-weight="400" text-anchor="start">Stage clocks are host-side; asynchronous GPU activity may be charged to a later stage.</text>
+</g></svg>

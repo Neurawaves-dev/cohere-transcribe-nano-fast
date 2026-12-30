@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" role="img" aria-labelledby="title desc">
+  <title id="title">Packed CUDA Q8 candidate screens, one matched input</title><desc id="desc">E150: 194.32 RTFx, 132.150 ms median wall, four warm requests. E151: 200.71 RTFx, 127.944 ms median wall, six warm requests. Sequential candidate screens are not an isolated A/B speedup. GTX 1650 Ti, one 25.68-second English input, boundary timestamps, one host thread.</desc>
+  <rect x="1" y="1" width="958" height="298" rx="16" fill="#101827" stroke="#314158" stroke-width="2"/>
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <text x="29" y="35" fill="#8ae8c8" font-size="13" font-weight="700" letter-spacing="1.3">PACKED Q8_0 / SINGLE CLIP</text>
+    <text x="29" y="67" fill="#f3f7ff" font-size="25" font-weight="700">Packed candidate screens</text>
+    <text x="29" y="92" fill="#acbed3" font-size="14">GTX 1650 Ti · 25.68 s English · boundary timing · 1 host thread</text>
+    <g stroke="#30435a">
+      <path d="M296 114V226M432.36 114V226M568.73 114V226M705.09 114V226M841.45 114V226"/>
+    </g>
+    <g fill="#dce7f7" font-size="16" font-weight="700">
+      <text x="29" y="137">E150 · packed engine</text><text x="29" y="192">E151 · prompt K/V only</text>
+    </g>
+    <g fill="#a9c1d9" font-size="13">
+      <text x="29" y="157">132.150 ms · 4 warm requests</text><text x="29" y="212">127.944 ms · 6 warm requests</text>
+    </g>
+    <rect x="296" y="123" width="529.9636" height="23" rx="4" fill="#679aaf"/>
+    <rect x="296" y="178" width="547.3909" height="23" rx="4" fill="#62d4b2"/>
+    <g font-size="17" font-weight="700">
+      <text x="837" y="140" fill="#c5e4ec">194.32×</text><text x="854" y="195" fill="#89edcc">200.71×</text>
+    </g>
+    <g font-size="12" fill="#9fb1c8" text-anchor="middle">
+      <text x="296" y="244">0</text><text x="432.36" y="244">50</text><text x="568.73" y="244">100</text><text x="705.09" y="244">150</text><text x="841.45" y="244">200×</text>
+    </g>
+    <path d="M29 260H931" stroke="#314158"/>
+    <text x="29" y="281" fill="#aebed4" font-size="13">Sequential screens, not isolated A/B: encoder variation prevents attribution of the latency difference to prompt pruning.</text>
+  </g>
+</svg>

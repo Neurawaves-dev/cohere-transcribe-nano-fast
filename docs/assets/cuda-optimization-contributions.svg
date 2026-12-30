@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1010" viewBox="0 0 960 1010" role="img" aria-labelledby="title desc">
+<title id="title">CUDA · matched-subset latency reduction</title>
+<desc id="desc">GTX 1650 Ti · 6 host threads · text only · warm medians. Matched aggregate warm wall latency reductions; independent experiments, not additive. E11 FP32 GEMM vs FP16 GemmEx 41.43%; E13 Device-resident FFN 23.22%; E14 Device attention + convolution 32.32%; E16 Device subsampling frontend 6.57%; E23 Resident decoder session 0.80%; E30 Timed cuBLASLt selection 3.12%; E31 Frontend/conv shape fix 22.42%; E32 Split-K decoder GEMV 1.46%; E33 Parallel decoder attention 13.85%; E34 Parallel decoder norms 4.15%; E35 NN layout / FFN gate-up 5.14%; E36 NN layout / remaining sites 3.31%; E38 Group-64 int8 decoder GEMV 7.53%; E39 Pinned copy staging 0.55%; E40 Warp-per-row int8 GEMV 4.32%; E41 Resident 24-block encoder 12.39%; E43 Fused split-key decoder attention 6.31%; E44 Fused encoder bias/activation 0.51%; E45 Device log-Mel + frontend 1.74%; E46 FP16 cross-KV attention 0.37%; E47 Fuse Q norm / RoPE 1.74%; E48 Merge decoder GEMV launches 1.22%; E49 Online softmax (stabilized Lt) 0.45%; E50 Cache encoder tensor pointers -0.02%.</desc>
+<rect x="1" y="1" width="958" height="1008" rx="16" fill="#101827" stroke="#314158" stroke-width="2"/>
+<g font-family="Inter, Segoe UI, Arial, sans-serif">
+<text x="28" y="34" fill="#86e2c0" font-size="12" font-weight="700" text-anchor="start">MEASURED CONTRIBUTIONS / CHECKPOINT PATH</text>
+<text x="28" y="66" fill="#f3f7ff" font-size="25" font-weight="700" text-anchor="start">CUDA · matched-subset latency reduction</text>
+<text x="28" y="91" fill="#aebed4" font-size="14" font-weight="400" text-anchor="start">GTX 1650 Ti · 6 host threads · text only · warm medians</text>
+<text x="28" y="120" fill="#91a8c5" font-size="12" font-weight="700" text-anchor="start">OPTIMIZATION</text>
+<text x="935" y="120" fill="#91a8c5" font-size="12" font-weight="700" text-anchor="end">WALL LATENCY SAVED</text>
+<path d="M411.64 130V928" stroke="#30435a" stroke-width="1"/>
+<text x="411.64" y="948" fill="#9fb1c8" font-size="12" font-weight="400" text-anchor="middle">0%</text>
+<path d="M494.91 130V928" stroke="#30435a" stroke-width="1"/>
+<text x="494.91" y="948" fill="#9fb1c8" font-size="12" font-weight="400" text-anchor="middle">10%</text>
+<path d="M578.18 130V928" stroke="#30435a" stroke-width="1"/>
+<text x="578.18" y="948" fill="#9fb1c8" font-size="12" font-weight="400" text-anchor="middle">20%</text>
+<path d="M661.45 130V928" stroke="#30435a" stroke-width="1"/>
+<text x="661.45" y="948" fill="#9fb1c8" font-size="12" font-weight="400" text-anchor="middle">30%</text>
+<path d="M744.73 130V928" stroke="#30435a" stroke-width="1"/>
+<text x="744.73" y="948" fill="#9fb1c8" font-size="12" font-weight="400" text-anchor="middle">40%</text>
+<path d="M828.00 130V928" stroke="#30435a" stroke-width="1"/>
+<text x="828.00" y="948" fill="#9fb1c8" font-size="12" font-weight="400" text-anchor="middle">50%</text>
+<rect x="22" y="132" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="151" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E11</text>
+<text x="80" y="151" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">FP32 GEMM vs FP16 GemmEx</text>
+<rect x="411.64" y="138" width="344.99" height="14" rx="3" fill="#d9b376"/>
+<text x="935" y="151" fill="#d9b376" font-size="15" font-weight="700" text-anchor="end">+41.4%</text>
+<text x="29" y="184" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E13</text>
+<text x="80" y="184" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Device-resident FFN</text>
+<rect x="411.64" y="171" width="193.38" height="14" rx="3" fill="#d9b376"/>
+<text x="935" y="184" fill="#d9b376" font-size="15" font-weight="700" text-anchor="end">+23.2%</text>
+<rect x="22" y="198" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="217" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E14</text>
+<text x="80" y="217" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Device attention + convolution</text>
+<rect x="411.64" y="204" width="269.13" height="14" rx="3" fill="#d9b376"/>
+<text x="935" y="217" fill="#d9b376" font-size="15" font-weight="700" text-anchor="end">+32.3%</text>
+<text x="29" y="250" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E16</text>
+<text x="80" y="250" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Device subsampling frontend</text>
+<rect x="411.64" y="237" width="54.72" height="14" rx="3" fill="#d9b376"/>
+<text x="935" y="250" fill="#d9b376" font-size="15" font-weight="700" text-anchor="end">+6.6%</text>
+<rect x="22" y="264" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="283" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E23</text>
+<text x="80" y="283" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Resident decoder session</text>
+<rect x="411.64" y="270" width="6.69" height="14" rx="3" fill="#d9b376"/>
+<text x="935" y="283" fill="#d9b376" font-size="15" font-weight="700" text-anchor="end">+0.8%</text>
+<text x="29" y="316" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E30</text>
+<text x="80" y="316" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Timed cuBLASLt selection</text>
+<rect x="411.64" y="303" width="25.98" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="316" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+3.1%</text>
+<rect x="22" y="330" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="349" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E31</text>
+<text x="80" y="349" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Frontend/conv shape fix</text>
+<rect x="411.64" y="336" width="186.73" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="349" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+22.4%</text>
+<text x="29" y="382" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E32</text>
+<text x="80" y="382" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Split-K decoder GEMV</text>
+<rect x="411.64" y="369" width="12.18" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="382" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+1.5%</text>
+<rect x="22" y="396" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="415" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E33</text>
+<text x="80" y="415" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Parallel decoder attention</text>
+<rect x="411.64" y="402" width="115.33" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="415" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+13.9%</text>
+<text x="29" y="448" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E34</text>
+<text x="80" y="448" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Parallel decoder norms</text>
+<rect x="411.64" y="435" width="34.57" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="448" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+4.2%</text>
+<rect x="22" y="462" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="481" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E35</text>
+<text x="80" y="481" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">NN layout / FFN gate-up</text>
+<rect x="411.64" y="468" width="42.78" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="481" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+5.1%</text>
+<text x="29" y="514" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E36</text>
+<text x="80" y="514" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">NN layout / remaining sites</text>
+<rect x="411.64" y="501" width="27.53" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="514" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+3.3%</text>
+<rect x="22" y="528" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="547" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E38</text>
+<text x="80" y="547" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Group-64 int8 decoder GEMV</text>
+<rect x="411.64" y="534" width="62.69" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="547" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+7.5%</text>
+<text x="29" y="580" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E39</text>
+<text x="80" y="580" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Pinned copy staging</text>
+<rect x="411.64" y="567" width="4.60" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="580" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+0.6%</text>
+<rect x="22" y="594" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="613" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E40</text>
+<text x="80" y="613" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Warp-per-row int8 GEMV</text>
+<rect x="411.64" y="600" width="35.97" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="613" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+4.3%</text>
+<text x="29" y="646" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E41</text>
+<text x="80" y="646" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Resident 24-block encoder</text>
+<rect x="411.64" y="633" width="103.15" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="646" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+12.4%</text>
+<rect x="22" y="660" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="679" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E43</text>
+<text x="80" y="679" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Fused split-key decoder attention</text>
+<rect x="411.64" y="666" width="52.55" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="679" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+6.3%</text>
+<text x="29" y="712" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E44</text>
+<text x="80" y="712" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Fused encoder bias/activation</text>
+<rect x="411.64" y="699" width="4.26" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="712" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+0.5%</text>
+<rect x="22" y="726" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="745" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E45</text>
+<text x="80" y="745" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Device log-Mel + frontend</text>
+<rect x="411.64" y="732" width="14.51" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="745" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+1.7%</text>
+<text x="29" y="778" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E46</text>
+<text x="80" y="778" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">FP16 cross-KV attention</text>
+<rect x="411.64" y="765" width="3.09" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="778" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+0.4%</text>
+<rect x="22" y="792" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="811" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E47</text>
+<text x="80" y="811" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Fuse Q norm / RoPE</text>
+<rect x="411.64" y="798" width="14.52" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="811" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+1.7%</text>
+<text x="29" y="844" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E48</text>
+<text x="80" y="844" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Merge decoder GEMV launches</text>
+<rect x="411.64" y="831" width="10.16" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="844" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+1.2%</text>
+<rect x="22" y="858" width="915" height="29" rx="4" fill="#192439" opacity=".52"/>
+<text x="29" y="877" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E49</text>
+<text x="80" y="877" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Online softmax (stabilized Lt)</text>
+<rect x="411.64" y="864" width="3.75" height="14" rx="3" fill="#64d4b4"/>
+<text x="935" y="877" fill="#64d4b4" font-size="15" font-weight="700" text-anchor="end">+0.5%</text>
+<text x="29" y="910" fill="#86aaf0" font-size="14" font-weight="700" text-anchor="start">E50</text>
+<text x="80" y="910" fill="#e9f0ff" font-size="13.5" font-weight="400" text-anchor="start">Cache encoder tensor pointers</text>
+<circle cx="411.44" cy="904" r="2.5" fill="#64d4b4"/>
+<text x="935" y="910" fill="#e5a3a3" font-size="15" font-weight="700" text-anchor="end">−0.02%</text>
+<path d="M411.64 130V928" stroke="#8299b7" stroke-width="1.3"/>
+<text x="28" y="972" fill="#aebed4" font-size="13" font-weight="400" text-anchor="start">Independent same-input comparisons; these percentages do not sum to final throughput.</text>
+<text x="28" y="994" fill="#aebed4" font-size="12.5" font-weight="400" text-anchor="start">Amber: sequential single-order solo runs. Teal: both orders, pooled.</text>
+</g></svg>

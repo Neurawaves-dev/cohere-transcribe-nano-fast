@@ -1,6 +1,6 @@
 # Architecture and source map
 
-[Setup](getting-started.md) · [Studio](tui.md) · [Benchmarks](benchmarks.md) · [Audit](repository-audit.md) · [Contributing](../CONTRIBUTING.md) · [License](licensing.md)
+[Setup](getting-started.md) · [Studio](tui.md) · [Benchmarks](benchmarks.md) · [Optimization graphs](optimization-results.md) · [Audit](repository-audit.md) · [Contributing](../CONTRIBUTING.md) · [License](licensing.md)
 
 ## Follow one request
 

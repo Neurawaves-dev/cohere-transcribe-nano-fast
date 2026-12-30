@@ -30,15 +30,18 @@ python3 -m venv .venv/tui
 
 Ctrl+R run · Ctrl+T theme · Ctrl+F focus · Ctrl+E export. Chunk-level partial transcription, measured engine/wall RTFx, final word timestamps, TXT/SRT/JSON/Markdown. [Controls and protocol](docs/tui.md).
 
-## Published measurements
+## Published results
 
-Target: i7-10750H, GTX 1650 Ti Mobile (4 GB, no Tensor Cores). B=1.
+| Engine / record | Workload | Warm wall RTFx |
+|---|---|---:|
+| CPU E27, opt-in panel tier (representative) | 28 clips, text only, 6 threads | 12.535× |
+| CPU E28, later opt-in panels + attention | same corpus, two sessions | 10.742–12.399× |
+| CUDA E50, checkpoint path | 28 clips, text only, 6 host threads | 112.35× |
+| CUDA packed Q8 E151 | One 25.68 s English clip, boundary, 1 host thread | **200.71×** |
 
-![Published warm wall RTFx: checkpoint 28-clip corpus CPU 2.109× and 12.535×, CUDA 112.35×; separate packed Q8 E151 single-clip median 200.71×](docs/assets/checkpoint-throughput.svg)
+E27/E28/E50: 28/28 exact transcripts. E151: saved transcript + 41 word intervals; separate packed corpus screen 26/28 official transcripts. CPU default strict-parity corpus timing remains unmeasured.
 
-[CPU baseline](benchmarks/runs/native/native-pinned-cpu.jsonl) · [E27](benchmarks/runs/native/native-pinned-cpu-gateup-samesession.jsonl) · [E50](benchmarks/runs/native/native-pinned-cuda-ptrcache.jsonl) · [E151 packed Q8](benchmarks/runs/native/cuda-q8-151.jsonl) · [Benchmark conditions](docs/benchmarks.md).
-
-E151 **200.71×** is a single-clip median, not corpus throughput. Separate packed-Q8 corpus screen: **26/28** exact official transcripts.
+[**CPU/CUDA optimization graphs and measured contributions**](docs/optimization-results.md) · [Benchmark protocol](docs/benchmarks.md).
 
 ## Scope
 
