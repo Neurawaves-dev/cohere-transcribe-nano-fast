@@ -1,0 +1,105 @@
+--- a/native/nano/alignment.cpp
++++ b/native/nano/alignment.cpp
+@@ -2,17 +2,12 @@
+ #include "alignment_tokenizer.hpp"
+ 
+ #include <algorithm>
++#include <chrono>
++#include <cstdio>
+ #include <array>
+ #include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+-#if defined(NANO_CUDA_FP32GEMM) && defined(__GLIBC__) && defined(__x86_64__) && !defined(__FAST_MATH__)
+-#if __GLIBC_PREREQ(2, 42)
+-#include <cfenv>
+-#include <xmmintrin.h>
+-#define NANO_BOUNDARY_ERF_SCREEN 1
+-#endif
+-#endif
+ #include <limits>
+ #include <memory>
+ #include <mutex>
+@@ -289,9 +284,19 @@
+     };
+     const auto& state = chunk.encoded.boundary_state;
+     if (state.rows != chunk.encoded.ctc_state.rows) throw std::runtime_error("missing Nano boundary encoder states");
++    using Clock = std::chrono::steady_clock;
++    auto prior = Clock::now();
++    double phases[9] = {};
++    auto mark = [&](size_t slot) {
++        auto now = Clock::now();
++        phases[slot] += std::chrono::duration<double, std::milli>(now - prior).count();
++        prior = now;
++    };
+     const Matrix projected = linear(state, weight("enc_proj.weight"), &weight("enc_proj.bias"));
++    mark(0);
+     const auto& subframes = weight("sub");
+     auto activations = convolve(chunk.mel, "mel_proj");
++    mark(1);
+     if (projected.cols != activations.cols || subframes.shape != std::vector<int>{subsampling, projected.cols})
+         throw std::runtime_error("unexpected Nano word boundary projection shape");
+     for (int frame = 0; frame < std::min(activations.rows, projected.rows * subsampling); ++frame) {
+@@ -300,47 +305,26 @@
+         const auto* subframe = subframes.data.data() + (frame % subsampling) * projected.cols;
+         for (int channel = 0; channel < projected.cols; ++channel) destination[channel] += encoder[channel] + subframe[channel];
+     }
++    mark(2);
+     for (size_t block = 0; block < dilations.size(); ++block) {
+         const auto prefix = "blocks." + std::to_string(block) + ".";
+         auto normalized = group_norm(activations, weight(prefix + "norm.weight"), weight(prefix + "norm.bias"));
+-        const auto residual = [&]() -> Matrix {
+-#ifdef NANO_BOUNDARY_ERF_SCREEN
+-            // Explicitly separate this experiment from the layout-only change.
+-            // Do not assume that every host libm rounds erff identically.
+-            Matrix candidate, candidate_hidden;
+-            const char* mode = std::getenv("NANO_CUDA_BOUNDARY_CHAIN");
+-            const bool verify = mode && std::strcmp(mode, "verify") == 0;
+-            const bool enabled = verify || (mode && std::strcmp(mode, "1") == 0);
+-            const bool fp_ok = enabled && std::fegetround() == FE_TONEAREST &&
+-                               (_mm_getcsr() & 0xe040u) == 0; // RN, no FTZ or DAZ
+-            const bool active = fp_ok && cuda_boundary_conv5(normalized,
+-                weight(prefix + "conv.weight"), weight(prefix + "conv.bias"), dilations[block],
+-                candidate, &weight(prefix + "pw.weight"), &weight(prefix + "pw.bias"),
+-                verify ? &candidate_hidden : nullptr);
+-            if (active && !verify) return candidate;
+-            if (verify && !active)
+-                throw std::runtime_error("CUDA boundary chain verification did not dispatch");
+-#endif
+-            auto hidden = convolve(normalized, prefix + "conv", dilations[block]);
+-            for (auto& value : hidden.data)
+-                value = 0.5f * value * (1 + std::erf(value * 0.7071067811865475f));
+-            Matrix reference = convolve(hidden, prefix + "pw");
+-#ifdef NANO_BOUNDARY_ERF_SCREEN
+-            if (verify) {
+-                const auto same = [](const Matrix& a, const Matrix& b) {
+-                    return a.rows == b.rows && a.cols == b.cols && a.data.size() == b.data.size() &&
+-                           std::memcmp(a.data.data(), b.data.data(), b.data.size() * sizeof(float)) == 0;
+-                };
+-                if (!same(candidate_hidden, hidden) || !same(candidate, reference))
+-                    throw std::runtime_error("CUDA boundary GELU or pointwise result differs");
+-            }
+-#endif
+-            return reference;
+-        }();
++        mark(3);
++        auto hidden = convolve(normalized, prefix + "conv", dilations[block]);
++        mark(4);
++        for (auto& value : hidden.data) value = 0.5f * value * (1 + std::erf(value * 0.7071067811865475f));
++        mark(5);
++        const auto residual = convolve(hidden, prefix + "pw");
++        mark(6);
+         if (residual.cols != activations.cols) throw std::runtime_error("unexpected Nano word boundary block width");
+         for (size_t i = 0; i < activations.data.size(); ++i) activations.data[i] += residual.data[i];
+-    }
+-    return convolve(activations, "out");
++        mark(7);
++    }
++    auto out = convolve(activations, "out");
++    mark(8);
++    std::fprintf(stderr, "boundary_ms enc_proj=%.6f mel_proj=%.6f merge=%.6f norms=%.6f conv5=%.6f gelu=%.6f pw=%.6f residual=%.6f out=%.6f\n",
++                 phases[0], phases[1], phases[2], phases[3], phases[4], phases[5], phases[6], phases[7], phases[8]);
++    return out;
+ }
+ 
+ double log_sigmoid(double value) { return std::min(0.0, value) - std::log1p(std::exp(-std::abs(value))); }

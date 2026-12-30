@@ -3099,9 +3099,104 @@ Ownership is disjoint; timed benchmarks stay serialized.
   flash-attn-split-k pattern), then re-gate. No corpus run this round
   (single-long-clip iteration protocol).
 
+## Entry 143 — Parallel CPU Q8 cache fill: first-use win, warm gain unproven
+
+- Theory: a cache miss runs a serial five-scale search per group over
+  millions of decoder weights. Static row partitioning can preserve each
+  group's exact arithmetic and publish only after the OpenMP barrier.
+- Tested a serially built control at `c55032d` and one six-line change,
+  one process at a time. Same 25.68 s pinned English clip, CPU six threads,
+  verbatim + boundary timestamps, one first and three warm requests per arm.
+- **KEEP for first use:** first decoder 2.128 → 0.788 s; first wall including
+  load 4.327 → 3.541 s. All eight outputs matched the pinned transcript and
+  had identical 41-word chunks. **No warm-speed claim:** the cache-hit path
+  is unchanged; warm samples overlap and package readings peaked at 100 °C.
+  The initial unpaced control was excluded. No full corpus or GPU work.
+- [Theory, exact diff, evidence, thermal limits and reproduction](docs/cpu-weight-packing.md).
+
+## Entry 144 — Nano grouped QKV and gate/up: fixture passed, default off
+
+- CPU-only candidate targets the exact bias-free 1024→[1024,512,512]
+  and 1024→[3072,3072] sites. Structural count 37→25 activation packs /
+  matvec regions per eligible token, not a timing or throughput result.
+- First fixture exposed FP contraction; kernel-local no-FMA matched all
+  49,152 synthetic outputs and the scalar subset. Two full CPU control
+  attempts stopped on 100 °C samples before replies. No A/B throughput
+  claim. Separate audio draft quarantined. Max review findings addressed.
+- [Implementation, prior trials, raw logs, tests and restart gates](docs/cpu-grouped-q8.md).
+
+## Entry 145 — CUDA boundary patches: verified opt-in
+
+- GPU expansion in the existing FP32 workspace removes 47,333,376 bytes
+  of H2D payload per 25.68 s clip. Separate double-path check: 3,287,040
+  exact post-bias floats. AB/BA warm median 94.33 → 100.05 RTFx; text and
+  all 41 timestamps equal in every reply. Stock timed-selector screen
+  supports the direction. No unpaced Vulkan comparison or corpus claim.
+- [Controls, raw evidence, thermals and re-profile](docs/gpu-screen-145.md).
+
+## Entry 146 — CUDA resident boundary chain: verified opt-in
+
+- Re-profile isolated ~19 ms in host GELU. Kept four hidden activations
+  resident through bias, checked erf and pointwise projection, avoiding
+  21,037,056 bytes of intermediate copies per request beyond Entry 145.
+- Both switches off vs both on, same binary/clip, AB/BA: warm median
+  94.48 → 109.99 RTFx (+16.42%); boundary alignment 60.545 → 22.584 ms.
+  Exact transcript and 41 words/times in all 12 replies. Diagnostic
+  compared 5,259,264 GELU/PW values bitwise; no chain fallback. No
+  global floating-point guarantee, sustained, corpus or cold-speed claim.
+- [Implementation, evidence, review, limits and restart](docs/cuda-boundary-146.md).
+  Recheck offline: `python3 -B benchmarks/check_cuda_boundary.py`.
+
+## Entry 147 — Correct CUDA cross-value upload
+
+- Host-owned decoder cross-V used an incorrect device-to-device copy
+  kind. Switched only that copy to host-to-device. Rebuilt the CUDA
+  object and relinked, verified the active 65-token continuation trace
+  and all boundary diagnostics, then repeated a single A→B screen.
+- Corrected binary warm 94.735 → 109.023× with both timing changes;
+  text and all 41 words identical. Separate from Entry 146 results.
+- [Provenance, evidence and next gated experiment](docs/cuda-cross-v-147.md).
+
+## Entry 148 — Interleave CUDA encoder and boundary normalization
+
+- Same corrected CUDA object, same pinned clip, AB/BA: warm 231.888 →
+  225.692 ms (110.743 → 113.783×, +2.74% throughput). All 16 timed
+  and diagnostic replies were exact; five FP32 matrices matched bytewise.
+- Default off; no kernel timeline or sustained throughput claim.
+  [Implementation and raw evidence](docs/cuda-boundary-overlap-148.md).
+
+## Entry 149 — Direct CUDA decoder K/V cache writes
+
+- One kernel writes both cache rows, including exact K norm and rotary
+  arithmetic, replacing two per-layer device-copy submissions per step.
+- 4,096 FP32 values matched bytewise across first-step cache rows, with
+  exact transcript and 41 timestamps in all 13 replies. Three candidate
+  warm requests throttled, so no throughput gain is established.
+- [Build, parity and benchmark evidence](docs/cuda-decoder-cache-write-149.md).
+
 ## Pending integration steps
 
 - Corpus benchmark lane for the native runtime (single timed lane,
   serialized after the lanes above settle).
 - Ledger schema extension proposal (hypothesis, verdict, dispatch proof).
 - Final verification pass and final report per `task_plan.md` Phase 6.
+
+## Entry 150 · Packed CUDA Q8_0 engine for Cohere Nano
+
+- Added the opt-in `--cuda-q8` engine for the GTX 1650 Ti. All 335 source Q8 matrices share a 447.58 MiB device allocation. The pack check matched every code and FP16 scale bit.
+- Fused encoder projections, 96-channel Q/K rotation and nine-tap convolution. Added a resident decoder with a shared bridge, direct cache writes, fixed arena and graphs keyed by attention chunk counts.
+- The pinned English transcript and all 41 boundary records matched. Graph and eager execution agreed through the synthetic 512-position stress. The prior runtime retains its existing throughput records. No new throughput verdict.
+- [Design, iterations, controls and reproduction](docs/cuda-q8-150.md) and [correctness evidence](benchmarks/runs/native/cuda-q8-150.json).
+
+## Entry 151 · Single-pass Q8 throughput and exactness screen
+
+The new [candidate-only runner](benchmarks/screen_cuda_q8.py) reuses the pack, optionally rebuilds changed objects, starts one resident process, and checks every timed response against the saved text and all 41 boundary records. It logs request wall time, stages, clocks, temperature, throttle counts and dispatch in [one JSONL record per candidate](benchmarks/runs/native/cuda-q8-151.jsonl). Use `python3 -B benchmarks/screen_cuda_q8.py LABEL --build --warm 6` from the checkout root. Run separate stress checks when the changed logic crosses a shape or state boundary.
+
+| Packed Q8 candidate | Warm requests | Median wall | RTFx | Median decoder | Exact replies including startup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Entry 150 | 4 | 132.150 ms | 194.32× | 51.93 ms | 5/5 |
+| Final-layer prompt K/V only | 6 | 127.944 ms | 200.71× | 51.46 ms | 7/7 |
+
+On each forced prompt step the last layer now saves only K/V. Its query, attention, output projections and FFN have no downstream consumer. The final prompt token and generated tokens still compute every layer. The final build also passed the eager/graph 512-position and changed-length stress test. No warm package throttle increments were observed. All warm observations were retained, including the first warm outliers. The final range was 126.16–167.27 ms. Encoder variation accounted for much of the median difference, so the isolated throughput effect of prompt pruning remains uncertain.
+
+Both screens used the pinned 25.68-second English clip, verbatim mode, full boundary timing, one host thread and the same packed Q8 source. The archived Entry 148 figure of 225.692 ms used another weight path. No legacy binary was run. The 1.76× ratio to that result is historical context, with no matched speedup or corpus claim.

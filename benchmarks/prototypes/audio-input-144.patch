@@ -1,0 +1,570 @@
+diff --git a/native/nano/CMakeLists.txt b/native/nano/CMakeLists.txt
+index aae65b6..2bcef10 100644
+--- a/native/nano/CMakeLists.txt
++++ b/native/nano/CMakeLists.txt
+@@ -17,7 +17,7 @@ file(READ tensors.jsonl TENSOR_CONTRACT)
+ file(READ "${fixture}/config.json" MODEL_CONTRACT)
+ file(READ "${fixture}/processor_config.json" PROCESSOR_CONTRACT)
+ configure_file(schema.hpp.in schema.hpp @ONLY)
+-add_executable(nano main.cpp model.cpp audio.cpp encoder.cpp decoder.cpp alignment.cpp)
++add_executable(nano main.cpp model.cpp audio.cpp audio_input.cpp encoder.cpp decoder.cpp alignment.cpp)
+ target_include_directories(nano PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+ target_compile_options(nano PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic>")
+ target_link_libraries(nano PRIVATE PkgConfig::openblas PkgConfig::sndfile PkgConfig::samplerate PkgConfig::fftw3f ICU::uc nlohmann_json::nlohmann_json)
+@@ -42,3 +42,12 @@ if(NANO_VULKAN)
+   target_compile_definitions(nano PRIVATE NANO_VULKAN=1)
+ endif()
+ include(cuda.cmake)
++
++# Explicit, input-only parity check. No model load, no inference, no GPU.
++if(UNIX)
++  add_executable(nano_audio_input_test EXCLUDE_FROM_ALL
++    ../../benchmarks/prototypes/audio_input_test.cpp audio_input.cpp)
++  target_include_directories(nano_audio_input_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
++  target_compile_options(nano_audio_input_test PRIVATE -Wall -Wextra -Wpedantic)
++  target_link_libraries(nano_audio_input_test PRIVATE PkgConfig::sndfile PkgConfig::samplerate)
++endif()
+diff --git a/native/nano/audio.cpp b/native/nano/audio.cpp
+index 2bf2a85..309c819 100644
+--- a/native/nano/audio.cpp
++++ b/native/nano/audio.cpp
+@@ -1,51 +1,18 @@
+-#include "nano.hpp"
+-#include <sndfile.h>
+-#include <samplerate.h>
++#include "audio_input.hpp"
+ #include <fftw3.h>
+ #include <cblas.h>
+ #include <algorithm>
+ #include <cmath>
+ #include <limits>
+ #include <memory>
+-#include <numeric>
+ #include <stdexcept>
+ 
+ namespace nano {
+-std::vector<float> read_audio(const std::string& path) {
+-    SF_INFO info{};
+-    std::unique_ptr<SNDFILE, decltype(&sf_close)> f(sf_open(path.c_str(), SFM_READ, &info), sf_close);
+-    if (!f) throw std::runtime_error("Cannot decode " + path + ": " + sf_strerror(nullptr));
+-    if (info.frames <= 0 || info.samplerate <= 0 || info.channels <= 0)
+-        throw std::runtime_error("Audio has no usable frames");
+-    std::vector<float> mono(info.frames), buffer(size_t(info.channels)*4096);
+-    for (sf_count_t i=0; i<info.frames;) {
+-        auto n = std::min<sf_count_t>(4096, info.frames-i);
+-        if (sf_readf_float(f.get(), buffer.data(), n) != n) throw std::runtime_error("Incomplete audio stream");
+-        for (int j=0; j<n; ++j) {
+-            const auto* frame = buffer.data()+size_t(j)*info.channels;
+-            mono[i+j] = std::accumulate(frame,frame+info.channels,0.0f)/info.channels;
+-            if (!std::isfinite(mono[i+j])) throw std::runtime_error("Non-finite audio sample");
+-        }
+-        i += n;
+-    }
+-    if (info.samplerate == 16000) return mono;
+-    const double ratio = 16000.0/info.samplerate;
+-    std::vector<float> output(size_t(std::ceil(mono.size()*ratio))+1);
+-    SRC_DATA task{};
+-    task.data_in = mono.data();
+-    task.input_frames = info.frames;
+-    task.data_out = output.data();
+-    task.output_frames = static_cast<long>(output.size());
+-    task.src_ratio = ratio;
+-    task.end_of_input = 1;
+-    const auto err = src_simple(&task, SRC_SINC_BEST_QUALITY, 1);
+-    if (err || task.input_frames_used != info.frames)
+-        throw std::runtime_error(std::string("Resampling failed: ") + src_strerror(err));
+-    output.resize(task.output_frames_gen);
+-    return output;
++Matrix features(const Model& model, const std::vector<float>& pcm) {
++    return features(model, std::span<const float>(pcm));
+ }
+ 
+-Matrix features(const Model& model, const std::vector<float>& pcm) {
++Matrix features(const Model& model, std::span<const float> pcm) {
+     constexpr int fft = 512, bins = fft/2+1, hop = 160, window_size = 400;
+     if (pcm.size()/hop > size_t(std::numeric_limits<int>::max()))
+         throw std::runtime_error("Audio has too many frames");
+diff --git a/native/nano/main.cpp b/native/nano/main.cpp
+index 9d63ee8..ffa6680 100644
+--- a/native/nano/main.cpp
++++ b/native/nano/main.cpp
+@@ -1,4 +1,4 @@
+-#include "nano.hpp"
++#include "audio_input.hpp"
+ #include <nlohmann/json.hpp>
+ #include <cblas.h>
+ #include <unicode/uchar.h>
+@@ -30,26 +30,9 @@ struct Request {
+     std::string path, language="auto", mode="verbatim", timing="none", dump_dir;
+     std::optional<std::string> supplied;
+     int max_new_tokens=506;
++    bool stream_input=false;
+ };
+ 
+-// Upstream CohereAsrFeatureExtractor splits a long clip on a 100 ms minimum-energy
+-// window within the last 5 seconds of a 35 second chunk. The chunks do not overlap.
+-std::vector<size_t> boundaries(const std::vector<float>& pcm) {
+-    constexpr size_t chunk=35*16000, context=5*16000, window=1600;
+-    std::vector<size_t> cuts{0};
+-    while (pcm.size()-cuts.back()>chunk) {
+-        auto end=cuts.back()+chunk, best=end-context;
+-        double least=std::numeric_limits<double>::infinity();
+-        for (auto i=end-context; i<end-window; i+=window) {
+-            double energy=0;
+-            for (size_t j=i; j<i+window; ++j) energy+=double(pcm[j])*pcm[j];
+-            if (energy<least) {least=energy; best=i;}
+-        }
+-        cuts.push_back(best);
+-    }
+-    cuts.push_back(pcm.size());
+-    return cuts;
+-}
+ bool mostly_cjk(const std::vector<std::string>& parts) {
+     int letters=0, cjk=0;
+     for (const auto& part:parts) {
+@@ -78,32 +61,29 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
+     if (req.supplied && req.timing=="none") throw std::invalid_argument("Alignment requires timestamps");
+     if (req.max_new_tokens<0 || req.max_new_tokens>4096) throw std::invalid_argument("Invalid token limit");
+     const auto begin=Clock::now();
+-    const auto pcm=read_audio(req.path);
+-    const auto cuts=boundaries(pcm);
+-    const auto read_s=elapsed(begin);
+     std::vector<AlignmentChunk> retained;
+     std::vector<std::string> parts;
+     double feature_s=0, encoder_s=0, decoder_s=0, alignment_s=0;
+     const bool timing=req.timing!="none", dump=!req.dump_dir.empty();
+-    if (dump && cuts.size()!=2) throw std::invalid_argument("Use single-chunk audio for parity dumps");
+-    for (size_t i=1; i<cuts.size(); ++i) {
++    double read_s=0;
++    auto reading=Clock::now();
++    const auto audio=for_each_audio_chunk(req.path,req.stream_input,[&](std::span<const float> pcm,bool multi) {
++        read_s+=elapsed(reading);
++        if (dump && multi) throw std::invalid_argument("Use single-chunk audio for parity dumps");
+         auto start=Clock::now();
+         Matrix mel;
+         Encoded states;
+         bool have=false;
+         if (!dump) {
+             double feat_s=0;
+-            const float* pcm_ptr = pcm.data() + (cuts.size()==2 ? 0 : cuts[i-1]);
+-            const std::size_t pcm_len = cuts.size()==2 ? pcm.size() : cuts[i]-cuts[i-1];
+-            have = encode_pcm_device(model, pcm_ptr, pcm_len, timing, mel, states, &feat_s);
++            have = encode_pcm_device(model, pcm.data(), pcm.size(), timing, mel, states, &feat_s);
+             if (have) {
+                 feature_s+=feat_s;
+                 encoder_s+=elapsed(start)-feat_s;
+             }
+         }
+         if (!have) {
+-            mel=cuts.size()==2 ? features(model,pcm) :
+-                features(model,{pcm.begin()+cuts[i-1],pcm.begin()+cuts[i]});
++            mel=features(model,pcm);
+             feature_s+=elapsed(start);
+             start=Clock::now();
+             states=encode(model,mel,timing || dump);
+@@ -126,7 +106,9 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
+             states.output=Matrix();
+             retained.push_back({std::move(mel),std::move(states)});
+         }
+-    }
++        reading=Clock::now();
++    });
++    read_s+=elapsed(reading);
+     const bool spaced=req.language!="ja" && req.language!="zh" && (req.language!="auto" || !mostly_cjk(parts));
+     std::string text=req.supplied.value_or("");
+     for (const auto& part:parts) {
+@@ -146,11 +128,16 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
+     }
+     struct rusage usage{};
+     getrusage(RUSAGE_SELF,&usage);
+-    return {{"text",text},{"chunks",words},{"alignment_error",error.empty()?json(nullptr):json(error)},
+-            {"input",req.path},{"audio_seconds",pcm.size()/16000.0},{"audio_chunks",cuts.size()-1},
++    json result={{"text",text},{"chunks",words},{"alignment_error",error.empty()?json(nullptr):json(error)},
++            {"input",req.path},{"audio_seconds",audio.frames/16000.0},{"audio_chunks",audio.chunks},
+             {"stages_s",{{"read_and_split",read_s},{"features",feature_s},{"encoder",encoder_s},
+                          {"decoder",decoder_s},{"alignment",alignment_s}}},
+             {"inference_s",elapsed(begin)},{"peak_rss_kib",usage.ru_maxrss}};
++    if (req.stream_input) {
++        result["stream_input"]={{"pcm_peak_frames",audio.pcm_peak_frames},{"scratch_bytes",audio.scratch_bytes},
++                                {"first_chunk_source_frames",audio.first_chunk_source_frames}};
++    }
++    return result;
+ }
+ }
+ int main(int argc,char** argv) {
+@@ -168,7 +155,8 @@ int main(int argc,char** argv) {
+             if (opt=="--help" || opt=="-h") {
+                 std::cout<<"nano [--model DIR] [--threads N] [--language LANG] [--mode verbatim|clean]\n"
+                     "     [--timestamps | --timing none|boundary|ctc] [--align TEXT]\n"
+-                    "     [--benchmark N] [--max-new-tokens N] [--device cpu|cuda] WAV\n"
++                    "     [--benchmark N] [--max-new-tokens N] [--device cpu|cuda|vulkan] [--stream-input] WAV\n"
++                    "     --stream-input bounds audio input buffers, not alignment or output.\n"
+                     "     --jsonl reads one request per line, with a required audio path field.\n";
+                 return 0;
+             } else if (opt=="--model") model_dir=arg();
+@@ -183,6 +171,7 @@ int main(int argc,char** argv) {
+             else if (opt=="--benchmark") repeats=std::stoi(arg());
+             else if (opt=="--dump-dir") request.dump_dir=arg();
+             else if (opt=="--jsonl") server=true;
++            else if (opt=="--stream-input") request.stream_input=true;
+             else if (opt.starts_with("-") || !request.path.empty()) throw std::invalid_argument("Unexpected argument "+opt);
+             else request.path=opt;
+         }
+@@ -227,6 +216,7 @@ int main(int argc,char** argv) {
+                     req.language=row.value("language",req.language);
+                     req.mode=row.value("mode",req.mode);
+                     req.timing=row.value("timing",req.timing);
++                    req.stream_input=row.value("stream_input",req.stream_input);
+                     req.max_new_tokens=row.value("max_new_tokens",req.max_new_tokens);
+                     if (row.contains("align")) req.supplied=row.at("align").get<std::string>();
+                     if (req.supplied && !row.contains("timing") && req.timing=="none") req.timing="boundary";
+diff --git a/native/nano/audio_input.hpp b/native/nano/audio_input.hpp
+new file mode 100644
+index 0000000..df5b121
+--- /dev/null
++++ b/native/nano/audio_input.hpp
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include "nano.hpp"
++
++#include <cstddef>
++#include <functional>
++#include <span>
++
++namespace nano {
++
++// Input-only accounting, not model RSS. The view is contiguous and valid only
++// during the callback. multi is already true on the first of multiple chunks,
++// so callers can reject multi-chunk parity dumps before writing anything.
++struct AudioInputStats {
++    std::size_t frames = 0, chunks = 0;
++    std::size_t pcm_peak_frames = 0, scratch_bytes = 0;
++    std::size_t first_chunk_source_frames = 0;
++};
++using AudioConsumer = std::function<void(std::span<const float> pcm, bool multi)>;
++
++AudioInputStats for_each_audio_chunk(const std::string& path, bool stream_input, const AudioConsumer& consume);
++Matrix features(const Model&, std::span<const float> pcm);
++
++} // namespace nano
+diff --git a/native/nano/audio_input.cpp b/native/nano/audio_input.cpp
+new file mode 100644
+index 0000000..2f78080
+--- /dev/null
++++ b/native/nano/audio_input.cpp
+@@ -0,0 +1,165 @@
++#include "audio_input.hpp"
++
++#include <samplerate.h>
++#include <sndfile.h>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <limits>
++#include <memory>
++#include <numeric>
++#include <stdexcept>
++
++namespace nano {
++
++// Whole-file control: retain src_simple for comparison and existing callers.
++std::vector<float> read_audio(const std::string& path) {
++    SF_INFO info{};
++    std::unique_ptr<SNDFILE, decltype(&sf_close)> f(sf_open(path.c_str(), SFM_READ, &info), sf_close);
++    if (!f) throw std::runtime_error("Cannot decode " + path + ": " + sf_strerror(nullptr));
++    if (info.frames <= 0 || info.samplerate <= 0 || info.channels <= 0)
++        throw std::runtime_error("Audio has no usable frames");
++    std::vector<float> mono(info.frames), buffer(size_t(info.channels)*4096);
++    for (sf_count_t i=0; i<info.frames;) {
++        auto n = std::min<sf_count_t>(4096, info.frames-i);
++        if (sf_readf_float(f.get(), buffer.data(), n) != n) throw std::runtime_error("Incomplete audio stream");
++        for (int j=0; j<n; ++j) {
++            const auto* frame = buffer.data()+size_t(j)*info.channels;
++            mono[i+j] = std::accumulate(frame,frame+info.channels,0.0f)/info.channels;
++            if (!std::isfinite(mono[i+j])) throw std::runtime_error("Non-finite audio sample");
++        }
++        i += n;
++    }
++    if (info.samplerate == 16000) return mono;
++    const double ratio = 16000.0/info.samplerate;
++    std::vector<float> output(size_t(std::ceil(mono.size()*ratio))+1);
++    SRC_DATA task{};
++    task.data_in = mono.data();
++    task.input_frames = info.frames;
++    task.data_out = output.data();
++    task.output_frames = static_cast<long>(output.size());
++    task.src_ratio = ratio;
++    task.end_of_input = 1;
++    const auto err = src_simple(&task, SRC_SINC_BEST_QUALITY, 1);
++    if (err || task.input_frames_used != info.frames)
++        throw std::runtime_error(std::string("Resampling failed: ") + src_strerror(err));
++    output.resize(task.output_frames_gen);
++    return output;
++}
++
++namespace {
++constexpr std::size_t block = 4096, chunk = 35 * 16000;
++
++// Match the native reference: a strict upper endpoint, double sum of squares,
++// first minimum on ties. No overlap. Only call this if >35 s are available.
++std::size_t find_cut(std::span<const float> pcm) {
++    constexpr std::size_t context = 5 * 16000, window = 1600;
++    std::size_t best = chunk - context;
++    double least = std::numeric_limits<double>::infinity();
++    for (std::size_t i = chunk - context; i < chunk - window; i += window) {
++        double energy = 0;
++        for (std::size_t j = i; j < i + window; ++j) energy += double(pcm[j]) * pcm[j];
++        if (energy < least) { least = energy; best = i; }
++    }
++    return best;
++}
++} // namespace
++
++AudioInputStats for_each_audio_chunk(const std::string& path, bool stream_input, const AudioConsumer& consume) {
++    AudioInputStats stats;
++    if (!stream_input) {
++        const auto pcm = read_audio(path);
++        auto remaining = std::span<const float>(pcm);
++        stats.frames = stats.pcm_peak_frames = pcm.size();
++        while (remaining.size() > chunk) {
++            const auto cut = find_cut(remaining);
++            consume(remaining.first(cut), true);
++            ++stats.chunks;
++            remaining = remaining.subspan(cut);
++        }
++        consume(remaining, stats.chunks != 0);
++        ++stats.chunks;
++        return stats;
++    }
++
++    SF_INFO info{};
++    std::unique_ptr<SNDFILE, decltype(&sf_close)> f(sf_open(path.c_str(), SFM_READ, &info), sf_close);
++    if (!f) throw std::runtime_error("Cannot decode " + path + ": " + sf_strerror(nullptr));
++    if (info.frames <= 0 || info.samplerate <= 0 || info.channels <= 0)
++        throw std::runtime_error("Audio has no usable frames");
++
++    const double ratio = 16000.0 / info.samplerate;
++    std::unique_ptr<SRC_STATE, decltype(&src_delete)> converter(nullptr, src_delete);
++    if (info.samplerate != 16000) {
++        int code = 0;
++        converter.reset(src_new(SRC_SINC_BEST_QUALITY, 1, &code));
++        if (!converter) throw std::runtime_error(std::string("Cannot create resampler: ") + src_strerror(code));
++    }
++    std::vector<float> interleaved(std::size_t(info.channels) * block), pending;
++    std::array<float, block> mono, converted;
++    pending.reserve(chunk + block);
++    stats.scratch_bytes = sizeof(float) * (interleaved.capacity() + pending.capacity() + mono.size() + converted.size());
++
++    sf_count_t read = 0;
++    const auto emit = [&](std::size_t n, bool multi) {
++        if (!stats.chunks) stats.first_chunk_source_frames = std::size_t(read);
++        consume(std::span<const float>(pending).first(n), multi);
++        stats.frames += n;
++        ++stats.chunks;
++    };
++    const auto accept = [&](const float* p, std::size_t n) {
++        pending.insert(pending.end(), p, p + n);
++        stats.pcm_peak_frames = std::max(stats.pcm_peak_frames, pending.size());
++        // One extra sample distinguishes a final 35 s chunk from a split.
++        // At most one split per block (4,096 samples < shortest 30 s cut).
++        if (pending.size() > chunk) {
++            const auto cut = find_cut(pending);
++            emit(cut, true);
++            pending.erase(pending.begin(), pending.begin() + cut);
++        }
++    };
++
++    while (read < info.frames) {
++        const long n = static_cast<long>(std::min<sf_count_t>(block, info.frames - read));
++        if (sf_readf_float(f.get(), interleaved.data(), n) != n) throw std::runtime_error("Incomplete audio stream");
++        read += n;
++        for (long i = 0; i < n; ++i) {
++            const auto* frame = interleaved.data() + std::size_t(i) * info.channels;
++            mono[i] = std::accumulate(frame, frame + info.channels, 0.0f) / info.channels;
++            if (!std::isfinite(mono[i])) throw std::runtime_error("Non-finite audio sample");
++        }
++        if (!converter) {
++            accept(mono.data(), n);
++            continue;
++        }
++
++        // One continuous filter for the file. src_process may consume a partial
++        // input block or buffer samples without output. At EOF, keep asking for
++        // the filter tail with a valid non-null pointer and zero input frames.
++        const bool last = read == info.frames;
++        long used = 0;
++        while (used < n || last) {
++            SRC_DATA task{};
++            task.data_in = used == n ? mono.data() : mono.data() + used;
++            task.input_frames = n - used;
++            task.data_out = converted.data();
++            task.output_frames = long(converted.size());
++            task.src_ratio = ratio;
++            task.end_of_input = last;
++            const auto err = src_process(converter.get(), &task);
++            if (err) throw std::runtime_error(std::string("Resampling failed: ") + src_strerror(err));
++            if (!task.input_frames_used && !task.output_frames_gen) {
++                if (last && used == n) break;
++                throw std::runtime_error("Resampler stalled before end of input");
++            }
++            used += task.input_frames_used;
++            accept(converted.data(), task.output_frames_gen);
++        }
++    }
++    if (pending.empty()) throw std::runtime_error("No output after resampling");
++    emit(pending.size(), stats.chunks != 0);
++    return stats;
++}
++
++} // namespace nano
+diff --git a/benchmarks/prototypes/audio_input_test.cpp b/benchmarks/prototypes/audio_input_test.cpp
+new file mode 100644
+index 0000000..7fc0f90
+--- /dev/null
++++ b/benchmarks/prototypes/audio_input_test.cpp
+@@ -0,0 +1,143 @@
++// Input contract tests only: no checkpoint load, no transcription, no GPU.
++#include "audio_input.hpp"
++#include <sndfile.h>
++#include <unistd.h>
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++#include <iostream>
++#include <limits>
++#include <memory>
++#include <stdexcept>
++
++namespace {
++using namespace nano;
++using Frames = std::vector<std::size_t>;
++
++void require(bool ok, const char* why) {
++    if (!ok) throw std::runtime_error(why);
++}
++
++// Frozen whole-file oracle from native/nano/main.cpp at c55032d. Deliberately
++// independent of find_cut(): compare absolute split points, not just counts.
++Frames boundaries(const std::vector<float>& pcm) {
++    constexpr std::size_t chunk=35*16000, context=5*16000, window=1600;
++    Frames cuts{0};
++    while (pcm.size()-cuts.back()>chunk) {
++        auto end=cuts.back()+chunk, best=end-context;
++        double least=std::numeric_limits<double>::infinity();
++        for (auto i=end-context; i<end-window; i+=window) {
++            double energy=0;
++            for (std::size_t j=i; j<i+window; ++j) energy+=double(pcm[j])*pcm[j];
++            if (energy<least) {least=energy; best=i;}
++        }
++        cuts.push_back(best);
++    }
++    cuts.push_back(pcm.size());
++    return cuts;
++}
++
++struct Fixture {
++    char path[64] = "/tmp/nano-input-XXXXXX";
++    Fixture() {
++        const int fd=mkstemp(path);
++        require(fd>=0, "mkstemp failed");
++        close(fd);
++    }
++    ~Fixture() { std::remove(path); }
++
++    enum Signal { pattern, silence, quiet, invalid };
++    void create(int rate, int channels, int frames, Signal signal) {
++        SF_INFO info{};
++        info.channels=channels;
++        info.samplerate=rate;
++        info.format=SF_FORMAT_WAV|SF_FORMAT_FLOAT;
++        std::unique_ptr<SNDFILE, decltype(&sf_close)> f(sf_open(path,SFM_WRITE,&info),sf_close);
++        require(bool(f),"test WAV open failed");
++        std::vector<float> data(4096*channels);
++        for (int start=0; start<frames; start+=4096) {
++            const int n=std::min(4096,frames-start);
++            for (int i=0; i<n; ++i) {
++                const int t=start+i;
++                for (int c=0; c<channels; ++c) {
++                    float value=float((t*53+c*71)%631-315)/512.0f;
++                    if (signal==silence) value=0;
++                    // Quiet at the last eligible window, and even quieter in
++                    // the excluded window. A <= instead of < loop would fail.
++                    if (signal==quiet) value=t<556800 ? 0.5f : (t<558400 ? 0.25f : 0);
++                    if (signal==invalid && t==frames-1) value=std::numeric_limits<float>::quiet_NaN();
++                    data[i*channels+c]=value;
++                }
++            }
++            require(sf_writef_float(f.get(),data.data(),n)==n,"test WAV write failed");
++        }
++        require(sf_close(f.release())==0,"test WAV close failed");
++    }
++};
++
++void verify(const char* name, const std::string& path, const Frames& expected={}) {
++    const auto pcm=read_audio(path);
++    const auto cuts=boundaries(pcm);
++    require(expected.empty() || cuts==expected,"unexpected oracle cuts");
++    for (const bool stream : {false,true}) {
++        std::size_t next=0;
++        const auto stats=for_each_audio_chunk(path,stream,[&](std::span<const float> chunk,bool multi) {
++            require(next+1<cuts.size(),"extra chunk");
++            require(multi==(cuts.size()>2),"wrong multi-chunk flag");
++            require(chunk.size()==cuts[next+1]-cuts[next],"wrong chunk length");
++            require(std::memcmp(chunk.data(),pcm.data()+cuts[next],chunk.size_bytes())==0,
++                    "PCM mismatch (requires bit identity)");
++            ++next;
++        });
++        require(next+1==cuts.size() && next==stats.chunks && stats.frames==pcm.size(),"missing input");
++        if (!stream) continue;
++        require(stats.pcm_peak_frames<=560000+4096,"PCM buffer exceeded bound");
++        if (pcm.size()>1000000) require(stats.first_chunk_source_frames<pcm.size(),"not delivered incrementally");
++        std::cout<<"{\"case\":\""<<name<<"\",\"frames\":"<<stats.frames<<",\"ends\":[";
++        for (std::size_t i=1;i<cuts.size();++i) std::cout<<(i==1?"":",")<<cuts[i];
++        std::cout<<"],\"pcm_peak_frames\":"<<stats.pcm_peak_frames
++                 <<",\"scratch_bytes\":"<<stats.scratch_bytes
++                 <<",\"first_chunk_source_frames\":"<<stats.first_chunk_source_frames
++                 <<",\"exact_pcm_and_cuts\":true}"<<std::endl;
++    }
++}
++} // namespace
++
++int main(int argc, char** argv) {
++    try {
++        require(argc<=2,"expected at most one pinned WAV path");
++        Fixture f;
++        const auto run=[&](const char* name,int rate,int channels,int count,
++                           Fixture::Signal signal=Fixture::pattern,const Frames& expected={}) {
++            f.create(rate,channels,count,signal);
++            verify(name,f.path,expected);
++        };
++        run("below_35s",16000,1,559999,Fixture::pattern,{0,559999});
++        run("exact_35s",16000,1,560000,Fixture::pattern,{0,560000});
++        run("one_extra_tie",16000,1,560001,Fixture::silence,{0,480000,560001});
++        run("last_included",16000,2,560001,Fixture::quiet,{0,556800,560001});
++        run("two_cuts",16000,1,1040001,Fixture::silence,{0,480000,960000,1040001});
++        run("repeated_refill",16000,2,1170000);
++        run("up_eof_full_block",8000,2,8192);
++        run("up_eof_partial",11025,1,8201);
++        run("down_eof_full_block",48000,2,12288);
++        run("down_eof_partial",44100,2,16385);
++        run("resampled_split",8000,1,280010);
++        f.create(16000,1,4097,Fixture::invalid);
++        for (const bool stream : {false,true}) {
++            bool rejected=false;
++            try {
++                for_each_audio_chunk(f.path,stream,[](auto,bool){});
++            } catch (const std::runtime_error& e) {
++                rejected=std::string(e.what())=="Non-finite audio sample";
++            }
++            require(rejected,"non-finite input was not rejected");
++        }
++        std::cout<<"{\"case\":\"non_finite\",\"both_rejected\":true}"<<std::endl;
++        if (argc==2) verify("pinned",argv[1]);
++        return 0;
++    } catch (const std::exception& e) {
++        std::cerr<<"audio_input_test: "<<e.what()<<'\n';
++        return 1;
++    }
++}

@@ -1,3 +1,6 @@
+#ifdef NANO_CPU_GROUPED_Q8
+#include "grouped_q8.hpp"
+#endif
 #include "nano.hpp"
 #include "exp_vec.hpp"
 
@@ -405,6 +408,14 @@ public:
             rms_normalize(h, model_.get(path + ".self_norm.weight"), h.cols, config_.eps);
             Matrix q, k, v;
             bool merged_qkv = false;
+#ifdef NANO_CPU_GROUPED_Q8
+            if (h.rows == 1 && cpu_grouped_q8_enabled()) {
+                merged_qkv = cpu_grouped_q8(h, {
+                    {model_.get(self + ".q_proj.weight"), q},
+                    {model_.get(self + ".k_proj.weight"), k},
+                    {model_.get(self + ".v_proj.weight"), v}});
+            }
+#endif
 #ifdef NANO_VULKAN
             {
                 static const bool gemv_multi_on = [] {
@@ -511,6 +522,13 @@ public:
             rms_normalize(h, model_.get(path + ".ffn_norm.weight"), h.cols, config_.eps);
             Matrix gate, up;
             bool merged_gu = false;
+#ifdef NANO_CPU_GROUPED_Q8
+            if (h.rows == 1 && cpu_grouped_q8_enabled()) {
+                merged_gu = cpu_grouped_q8(h, {
+                    {model_.get(path + ".ffn.gate_proj.weight"), gate},
+                    {model_.get(path + ".ffn.up_proj.weight"), up}});
+            }
+#endif
 #ifdef NANO_VULKAN
             {
                 static const bool gemv_multi_on = [] {
@@ -565,7 +583,10 @@ private:
 }  // namespace
 
 std::string decode(const Model& model, const Matrix& encoder, const std::string& model_dir,
-                   const std::string& language, const std::string& mode, int max_new_tokens) {
+                   const std::string& language, const std::string& mode, int max_new_tokens, uint64_t cuda_ticket) {
+#ifndef NANO_CUDA
+    (void)cuda_ticket;
+#endif
     const auto assets = load_decoder_assets(model_dir);
     const auto& config = assets->config;
     const auto& generation = assets->generation;
@@ -587,6 +608,13 @@ std::string decode(const Model& model, const Matrix& encoder, const std::string&
         return {};
     }
 
+#ifdef NANO_CUDA
+    if (embedding.packed() && embedding.data.empty()) {
+        auto generated = prompt;
+        cuda_decode_q8(model, encoder, prompt, limit, eos, generated, cuda_ticket);
+        return detokenize(generated, vocab);
+    }
+#endif
     Decoder decoder(model, config, encoder, prompt_length + limit - 1);
     auto generated = prompt;
     int next = decoder.step(prompt);

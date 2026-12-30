@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -16,10 +17,16 @@ struct Tensor {
     std::vector<int> shape;
     std::vector<float> data;
     bool resident = false;
+#ifdef NANO_CUDA
+    // Byte offset within the process-lifetime CUDA weight allocation.
+    size_t q8_offset = 0, q8_elements = 0;
+    bool column_tiles = false;
+    bool packed() const { return q8_elements != 0; }
+#endif
 };
 class Model {
 public:
-    explicit Model(const std::string& directory);
+    explicit Model(const std::string& directory, const std::string& cuda_pack = {});
     const Tensor& get(const std::string& key) const;
 private:
     std::unordered_map<std::string, Tensor> weights;
@@ -82,6 +89,12 @@ bool vulkan_enc_convolution(const Tensor& norm_w, const Tensor& pw1_w, const Ten
                             const Tensor& pw2_w, const Tensor& pw2_b);
 #endif
 #ifdef NANO_CUDA
+#ifdef NANO_CUDA_FP32GEMM
+// Expand Nano boundary head's five taps on device. No modification on miss.
+bool cuda_boundary_conv5(const Matrix& input, const Tensor& weight, const Tensor& bias,
+                         int dilation, Matrix& output, const Tensor* pw = nullptr,
+                         const Tensor* pw_bias = nullptr, Matrix* verify_hidden = nullptr);
+#endif
 // Device-resident encoder feed-forward: norm -> fused gate/up GEMM ->
 // SiLU -> down GEMM with a single host round-trip per module.
 // Returns false when the CUDA backend is unavailable or shapes mismatch.
@@ -100,6 +113,11 @@ struct DevKvRef {
     const Matrix* k;
     const Matrix* v;
 };
+// Transfer one contiguous slice. A nonzero matrix count publishes the
+// completed allocation after the final slice and full schema validation.
+void cuda_upload_q8(const int8_t* bytes, size_t size, size_t offset, size_t total, size_t matrices);
+void cuda_decode_q8(const Model& model, const Matrix& encoder, const std::vector<int>& prompt,
+                    int limit, int eos, std::vector<int>& generated, uint64_t ticket);
 bool cuda_decode_continue(const Model& model, const std::vector<DevKvRef>& self_kv,
                           const std::vector<DevKvRef>& cross_kv, const Matrix& cos_all,
                           const Matrix& sin_all, int heads, int kv_heads, int dim, float eps,
@@ -144,9 +162,19 @@ bool cuda_enc_convolution(const Tensor& norm_w, const Tensor& pw1_w,
                           const Tensor& bn_mean, const Tensor& bn_var, const Tensor& bn_gain,
                           const Tensor& bn_shift, const Tensor& pw2_w, const Tensor& pw2_b);
 bool cuda_enc_snapshot(Matrix& output);
-bool cuda_enc_final_norm(Matrix& output, const Tensor& norm_w);
+#ifdef NANO_CUDA_FP32GEMM
+bool cuda_q8_boundary_enabled();
+bool cuda_q8_boundary(const Model& model, int frames, Matrix& logits, Matrix& mel_on_miss);
 #endif
-struct Encoded { Matrix output, ctc_state, boundary_state; };
+bool cuda_enc_final_norm(Matrix& output, const Tensor& norm_w, uint64_t* ticket = nullptr);
+#endif
+struct Encoded {
+    Matrix output, ctc_state, boundary_state, boundary_logits;
+    // Only immediate CUDA Q8 decode consumes this single-use handle instead of output.
+    uint64_t cuda_ticket = 0;
+    // Keep the exact 10 ms length even when no host mel matrix is needed.
+    int mel_frames = 0;
+};
 struct AlignmentChunk { Matrix mel; Encoded encoded; };
 struct Word { std::string text; double start, end; };
 std::vector<Word> align_chunks(const Model&, const std::vector<AlignmentChunk>&,
@@ -155,13 +183,25 @@ std::vector<Word> align_chunks(const Model&, const std::vector<AlignmentChunk>&,
 std::vector<float> read_audio(const std::string& path);
 Matrix features(const Model&, const std::vector<float>& pcm);
 Encoded encode(const Model&, const Matrix& mel, bool timing);
-// Device-resident combined log-Mel + encoder path over raw PCM; false when
-// unavailable/disabled (caller falls back to features() + encode()).
+struct EncoderRequest {
+    bool direct_decode = false;
+    bool alignment_only = false;
+    bool ctc_only = false;
+    bool resident_boundary = false;
+};
+// Device-resident log-mel and encoder. Return false to use features() + encode().
 bool encode_pcm_device(const Model&, const float* pcm, std::size_t pcm_n, bool timing,
-                       Matrix& mel_out, Encoded& encoded, double* feature_s);
+                       Matrix& mel_out, Encoded& encoded, double* feature_s, Matrix* early_boundary = nullptr,
+                       EncoderRequest request = {});
+// Hook is called immediately before each host-only normalization.
+using BoundaryBeforeNorm = void (*)(void*, int);
+Matrix compute_boundary_logits(const Model&, const Matrix&, const Encoded&,
+                               BoundaryBeforeNorm = nullptr, void* context = nullptr);
 std::string decode(const Model&, const Matrix& encoder, const std::string& model_dir,
-                   const std::string& language, const std::string& mode, int max_new_tokens);
+                   const std::string& language, const std::string& mode, int max_new_tokens,
+                   uint64_t cuda_ticket = 0);
 std::vector<Word> align(const Model&, const Matrix& mel, const Encoded&,
                         const std::string& model_dir, const std::string& text,
-                        const std::string& language, bool refine, std::string* alignment_error = nullptr);
+                        const std::string& language, bool refine, std::string* alignment_error = nullptr,
+                        const Matrix* early_boundary = nullptr);
 }

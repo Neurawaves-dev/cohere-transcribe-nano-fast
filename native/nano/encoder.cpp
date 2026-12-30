@@ -557,7 +557,9 @@ Matrix convolution(const Model& model, const Matrix& input, const std::string& l
 } // namespace
 
 #ifdef NANO_CUDA
-bool run_resident_blocks(const Model& model, const Rotary& rotary, bool timing, Encoded& encoded) {
+bool run_resident_blocks(const Model& model, const Rotary& rotary, bool timing, Encoded& encoded,
+                         Matrix* mel = nullptr, Matrix* early_boundary = nullptr,
+                         EncoderRequest request = {}) {
     struct EncLayerTensors {
         const Tensor *ff1_norm,*ff1_gate,*ff1_up,*ff1_gateb,*ff1_upb,*ff1_down,*ff1_downb;
         const Tensor *att_norm,*att_q,*att_k,*att_v,*att_qn,*att_kn,*att_out,*att_outb;
@@ -611,19 +613,48 @@ bool run_resident_blocks(const Model& model, const Rotary& rotary, bool timing, 
                       const Tensor* gateb, const Tensor* upb, const Tensor* down, const Tensor* downb) {
         return cuda_enc_feed_forward(*norm, *gate, *up, *gateb, *upb, *down, *downb, 0.5f);
     };
-    bool ok = true;
-    for (int index = 0; ok && index < encoder_layers; ++index) {
+    auto enqueue = [&](int index) {
         const EncLayerTensors& T = cache[index];
-        ok = enc_ff(T.ff1_norm, T.ff1_gate, T.ff1_up, T.ff1_gateb, T.ff1_upb, T.ff1_down, T.ff1_downb) &&
+        return enc_ff(T.ff1_norm, T.ff1_gate, T.ff1_up, T.ff1_gateb, T.ff1_upb, T.ff1_down, T.ff1_downb) &&
              cuda_enc_attention(*T.att_norm, *T.att_q, *T.att_k, *T.att_v, *T.att_qn, *T.att_kn,
                                 *T.att_out, *T.att_outb, rotary.cosine, rotary.sine) &&
              cuda_enc_convolution(*T.conv_norm, *T.pw1w, *T.pw1b, *T.dww, *T.dwb,
                                   *T.bnm, *T.bnv, *T.bnw, *T.bnb, *T.pw2w, *T.pw2b) &&
              enc_ff(T.ff2_norm, T.ff2_gate, T.ff2_up, T.ff2_gateb, T.ff2_upb, T.ff2_down, T.ff2_downb);
+    };
+    bool ok = true;
+    int index = 0;
+    while (ok && index < encoder_layers) {
+        ok = enqueue(index);
         if (ok && timing && index == ctc_layer) ok = cuda_enc_snapshot(encoded.ctc_state);
-        if (ok && timing && index == boundary_layer) ok = cuda_enc_snapshot(encoded.boundary_state);
+        // Supplied transcripts only consume the timing heads. Stop once
+        // the last required snapshot or boundary score is available.
+        if (ok && timing && request.alignment_only && request.ctc_only && index == ctc_layer) return true;
+        if (ok && timing && !request.ctc_only && index == boundary_layer) {
+#ifdef NANO_CUDA_FP32GEMM
+            if (request.resident_boundary && mel && !early_boundary)
+                ok = cuda_q8_boundary(model, encoded.mel_frames, encoded.boundary_logits, *mel);
+#endif
+            if (ok && !encoded.boundary_logits.rows) ok = cuda_enc_snapshot(encoded.boundary_state);
+            if (ok && request.alignment_only) return true;
+            if (ok && early_boundary) {
+                static_assert(boundary_layer + 5 == encoder_layers - 1);
+                struct Schedule { decltype(enqueue)& push; int& index; int done = 0; };
+                Schedule work{enqueue, index};
+                *early_boundary = compute_boundary_logits(model, *mel, encoded,
+                    +[](void* opaque, int block) {
+                        auto& w = *static_cast<Schedule*>(opaque);
+                        if (block != w.done || block >= 4 || !w.push(++w.index))
+                            throw std::runtime_error("CUDA overlap encoder enqueue failed");
+                        ++w.done;
+                    }, &work);
+                if (work.done != 4) throw std::runtime_error("CUDA overlap requires four normalization blocks");
+            }
+        }
+        ++index;
     }
-    if (ok && cuda_enc_final_norm(encoded.output, model.get("encoder.final_norm.weight"))) {
+    if (ok && cuda_enc_final_norm(encoded.output, model.get("encoder.final_norm.weight"),
+                                  request.direct_decode ? &encoded.cuda_ticket : nullptr)) {
         return true;
     }
     encoded.ctc_state = Matrix();
@@ -755,7 +786,7 @@ Encoded encode(const Model& model, const Matrix& mel, bool timing) {
 }
 
 bool encode_pcm_device(const Model& model, const float* pcm, std::size_t pcm_n, bool timing,
-                       Matrix& mel_out, Encoded& encoded, double* feature_s) {
+                       Matrix& mel_out, Encoded& encoded, double* feature_s, Matrix* early_boundary, EncoderRequest request) {
 #ifdef NANO_CUDA
     static const bool enabled = [] {
         const char* e = std::getenv("NANO_DEVICE_LOGMEL");
@@ -765,6 +796,7 @@ bool encode_pcm_device(const Model& model, const float* pcm, std::size_t pcm_n, 
     }();
     if (!enabled || !pcm || pcm_n < 320) return false;
     try {
+        const bool need_mel = timing && !request.resident_boundary && !request.ctc_only;
         if (!cuda_logmel_frontend_resident(pcm, pcm_n,
                 model.get("preprocessor.featurizer.window"),
                 model.get("preprocessor.featurizer.fb"),
@@ -780,19 +812,23 @@ bool encode_pcm_device(const Model& model, const float* pcm, std::size_t pcm_n, 
                 model.get("encoder.pre_encode.conv.6.bias"),
                 model.get("encoder.pre_encode.out.weight"),
                 model.get("encoder.pre_encode.out.bias"),
-                timing ? &mel_out : nullptr, feature_s)) {
+                need_mel ? &mel_out : nullptr, feature_s)) {
             return false;
         }
-        int t2 = static_cast<int>(pcm_n / 160);
+        encoded.mel_frames = static_cast<int>(pcm_n / 160);
+        int t2 = encoded.mel_frames;
         for (int i = 0; i < 3; ++i) t2 = (t2 + 1) / 2;
         const int width_out = model.get("encoder.pre_encode.out.weight").shape[0];
         const Rotary rotary(t2, width_out / attention_heads);
-        return run_resident_blocks(model, rotary, timing, encoded);
+        request.direct_decode = request.direct_decode && model.get("encoder.pre_encode.out.weight").packed() &&
+            model.get("transf_decoder._decoder.embedding.token_embedding.weight").data.empty();
+        return run_resident_blocks(model, rotary, timing, encoded, &mel_out, early_boundary, request);
     } catch (...) {
+        if (early_boundary) throw;
         return false;
     }
 #else
-    (void)model; (void)pcm; (void)pcm_n; (void)timing; (void)mel_out; (void)encoded; (void)feature_s;
+    (void)request; (void)model; (void)pcm; (void)pcm_n; (void)timing; (void)mel_out; (void)encoded; (void)feature_s; (void)early_boundary;
     return false;
 #endif
 }

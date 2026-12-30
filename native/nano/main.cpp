@@ -85,6 +85,24 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
     std::vector<std::string> parts;
     double feature_s=0, encoder_s=0, decoder_s=0, alignment_s=0;
     const bool timing=req.timing!="none", dump=!req.dump_dir.empty();
+    const char* overlap_flag = std::getenv("NANO_CUDA_BOUNDARY_OVERLAP");
+    const char* parity_dir = std::getenv("NANO_CUDA_BOUNDARY_OVERLAP_DUMP");
+    static bool warm_boundary = false;
+    const bool eligible = req.timing=="boundary" && cuts.size()==2 && !dump && !req.supplied;
+    EncoderRequest encoder_request;
+#ifdef NANO_CUDA
+    if (!dump && !(parity_dir && *parity_dir) && model.get("encoder.pre_encode.out.weight").packed()) {
+        encoder_request.alignment_only = req.supplied.has_value();
+        encoder_request.direct_decode = !encoder_request.alignment_only;
+        encoder_request.ctc_only = req.timing=="ctc";
+#ifdef NANO_CUDA_FP32GEMM
+        encoder_request.resident_boundary = req.timing=="boundary" && cuda_q8_boundary_enabled();
+#endif
+    }
+#endif
+    int gpu_boundaries = 0;
+    const bool use_overlap = !encoder_request.resident_boundary && eligible && warm_boundary && overlap_flag && std::string_view(overlap_flag)=="1";
+    Matrix early_boundary;
     if (dump && cuts.size()!=2) throw std::invalid_argument("Use single-chunk audio for parity dumps");
     for (size_t i=1; i<cuts.size(); ++i) {
         auto start=Clock::now();
@@ -95,7 +113,21 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
             double feat_s=0;
             const float* pcm_ptr = pcm.data() + (cuts.size()==2 ? 0 : cuts[i-1]);
             const std::size_t pcm_len = cuts.size()==2 ? pcm.size() : cuts[i]-cuts[i-1];
-            have = encode_pcm_device(model, pcm_ptr, pcm_len, timing, mel, states, &feat_s);
+            have = encode_pcm_device(model, pcm_ptr, pcm_len, timing, mel, states, &feat_s,
+                                     use_overlap ? &early_boundary : nullptr,
+                                     encoder_request);
+            if (use_overlap && (!have || early_boundary.rows != mel.rows || early_boundary.cols != 2))
+                throw std::runtime_error("CUDA boundary overlap did not complete");
+            if (eligible && have && parity_dir && *parity_dir && warm_boundary) {
+                const auto diagnostic = use_overlap ? Matrix() : compute_boundary_logits(model, mel, states);
+                std::filesystem::create_directories(parity_dir);
+                dump_matrix(parity_dir,"mel",mel);
+                dump_matrix(parity_dir,"encoder",states.output);
+                dump_matrix(parity_dir,"ctc_state",states.ctc_state);
+                dump_matrix(parity_dir,"boundary_state",states.boundary_state);
+                dump_matrix(parity_dir,"boundary_logits",use_overlap ? early_boundary : diagnostic);
+            }
+            if (eligible && have) warm_boundary = true;
             if (have) {
                 feature_s+=feat_s;
                 encoder_s+=elapsed(start)-feat_s;
@@ -118,11 +150,12 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
         }
         if (!req.supplied) {
             start=Clock::now();
-            auto part=decode(model,states.output,directory,req.language,req.mode,req.max_new_tokens);
+            auto part=decode(model,states.output,directory,req.language,req.mode,req.max_new_tokens,states.cuda_ticket);
             if (!part.empty()) parts.push_back(std::move(part));
             decoder_s+=elapsed(start);
         }
         if (timing) {
+            if (states.boundary_logits.rows) ++gpu_boundaries;
             states.output=Matrix();
             retained.push_back({std::move(mel),std::move(states)});
         }
@@ -139,7 +172,8 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
         auto start=Clock::now();
         const bool refine=req.timing=="boundary";
         const auto aligned=retained.size()==1 ?
-            align(model,retained[0].mel,retained[0].encoded,directory,text,req.language,refine,&error) :
+            align(model,retained[0].mel,retained[0].encoded,directory,text,req.language,refine,&error,
+                  use_overlap ? &early_boundary : nullptr) :
             align_chunks(model,retained,directory,text,req.language,refine,&error);
         for (const auto& w:aligned) words.push_back({{"text",w.text},{"timestamp",{w.start,w.end}}});
         alignment_s=elapsed(start);
@@ -150,12 +184,13 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
             {"input",req.path},{"audio_seconds",pcm.size()/16000.0},{"audio_chunks",cuts.size()-1},
             {"stages_s",{{"read_and_split",read_s},{"features",feature_s},{"encoder",encoder_s},
                          {"decoder",decoder_s},{"alignment",alignment_s}}},
-            {"inference_s",elapsed(begin)},{"peak_rss_kib",usage.ru_maxrss}};
+            {"inference_s",elapsed(begin)},{"peak_rss_kib",usage.ru_maxrss},
+            {"cuda_boundary_chunks",gpu_boundaries},{"experimental_overlap_pairs",use_overlap ? 4 : 0}};
 }
 }
 int main(int argc,char** argv) {
     try {
-        std::string model_dir="models/cohere-transcribe-2.0-nano",device="cpu";
+        std::string model_dir="models/cohere-transcribe-2.0-nano",device="cpu",cuda_pack;
         bool server=false;
         int threads=0, repeats=1;
         Request request;
@@ -168,11 +203,15 @@ int main(int argc,char** argv) {
             if (opt=="--help" || opt=="-h") {
                 std::cout<<"nano [--model DIR] [--threads N] [--language LANG] [--mode verbatim|clean]\n"
                     "     [--timestamps | --timing none|boundary|ctc] [--align TEXT]\n"
-                    "     [--benchmark N] [--max-new-tokens N] [--device cpu|cuda] WAV\n"
+                    "     [--benchmark N] [--max-new-tokens N] [--device cpu|cuda] [--cuda-q8 PACK] WAV\n"
                     "     --jsonl reads one request per line, with a required audio path field.\n";
                 return 0;
             } else if (opt=="--model") model_dir=arg();
             else if (opt=="--device") device=arg();
+            else if (opt=="--cuda-q8") {
+                cuda_pack=arg();
+                if (cuda_pack.empty()) throw std::invalid_argument("Empty CUDA Q8 pack path");
+            }
             else if (opt=="--threads") {threads=std::stoi(arg()); if (threads<1) throw std::invalid_argument("Expected positive threads");}
             else if (opt=="--language") request.language=arg();
             else if (opt=="--mode") request.mode=arg();
@@ -188,6 +227,18 @@ int main(int argc,char** argv) {
         }
         if ((!server && request.path.empty()) || (server && !request.path.empty()) || repeats<1)
             throw std::invalid_argument("Provide one audio file or use --jsonl; see --help");
+        if (!cuda_pack.empty() && device!="cuda")
+            throw std::invalid_argument("--cuda-q8 requires --device cuda");
+#if defined(NANO_CUDA) && defined(NANO_CUDA_FP32GEMM)
+        if (!cuda_pack.empty()) {
+            // Entry 148 defaults for the opt-in packed path. Explicit controls win.
+            setenv("NANO_LT_SELECT", "0", 0);
+            setenv("NANO_CUDA_BOUNDARY_PATCHES", "1", 0);
+            setenv("NANO_CUDA_BOUNDARY_CHAIN", "1", 0);
+            setenv("NANO_CUDA_BOUNDARY_OVERLAP", "1", 0);
+            setenv("NANO_CUDA_Q8_BOUNDARY", "1", 0);
+        }
+#endif
         if (device!="cpu") {
 #ifdef NANO_CUDA
             if (device=="cuda") nano::configure_cuda();
@@ -209,11 +260,12 @@ int main(int argc,char** argv) {
         if (threads==0 && !std::getenv("OPENBLAS_NUM_THREADS")) threads=6;
         if (threads) openblas_set_num_threads(threads);
         const auto start=Clock::now();
-        nano::Model model(model_dir);
+        nano::Model model(model_dir,cuda_pack);
         const double load_s=elapsed(start);
         auto emit=[&](const Request& req){
             auto result=transcribe(model,model_dir,req);
             result["device"]=device;
+            if (!cuda_pack.empty()) result["weights"]="nano.cuda.q8_0.v1";
             result["load_s"]=load_s;
             result["threads"]=openblas_get_num_threads();
             std::cout<<result.dump()<<std::endl;

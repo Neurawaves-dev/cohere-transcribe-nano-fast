@@ -4,6 +4,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#if defined(NANO_CUDA_FP32GEMM) && defined(__GLIBC__) && defined(__x86_64__) && !defined(__FAST_MATH__)
+#if __GLIBC_PREREQ(2, 42)
+#include <cfenv>
+#include <xmmintrin.h>
+#define NANO_BOUNDARY_ERF_SCREEN 1
+#endif
+#endif
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -12,6 +21,21 @@
 #include <string_view>
 
 namespace nano {
+#if defined(NANO_CUDA) && defined(NANO_CUDA_FP32GEMM)
+bool cuda_q8_boundary_enabled() {
+#ifdef NANO_BOUNDARY_ERF_SCREEN
+    auto on = [](const char* name) {
+        const char* env = std::getenv(name);
+        return env && std::strcmp(env, "1") == 0;
+    };
+    return on("NANO_CUDA_Q8_BOUNDARY") && on("NANO_CUDA_BOUNDARY_CHAIN") &&
+           on("NANO_CUDA_BOUNDARY_PATCHES") && std::fegetround() == FE_TONEAREST &&
+           (_mm_getcsr() & 0xe040u) == 0;
+#else
+    return false;
+#endif
+}
+#endif
 namespace {
 
 using alignment_detail::Tokenizer;
@@ -25,7 +49,11 @@ constexpr std::array<int, 4> dilations{1, 2, 4, 8};
 constexpr std::string_view boundary_head = "aux_ctc.boundary_head.";
 
 struct FrameSpan { int start, end; };
-struct ChunkView { const Matrix& mel; const Encoded& encoded; };
+struct ChunkView {
+    const Matrix& mel;
+    const Encoded& encoded;
+    int frames() const { return mel.rows ? mel.rows : encoded.mel_frames; }
+};
 struct TimingOptions { int window, min_duration; double penalty; };
 struct AlignmentAssets {
     Tokenizer decoder, ctc;
@@ -225,6 +253,17 @@ Matrix conv1d(const Matrix& input, const Tensor& weight, const Tensor& bias, int
     const int kernel = weight.shape[2];
     if (kernel == 1) return linear(input, weight, &bias);
 
+#if defined(NANO_CUDA) && defined(NANO_CUDA_FP32GEMM)
+    // Separate correctness and timing modes. Verification also runs the old
+    // host expansion and compares every post-bias FP32 value, not just words.
+    Matrix candidate;
+    const char* flag = std::getenv("NANO_CUDA_BOUNDARY_PATCHES");
+    const bool verify = flag && std::strcmp(flag, "verify") == 0;
+    const bool active = (verify || (flag && std::strcmp(flag, "1") == 0)) &&
+                        cuda_boundary_conv5(input, weight, bias, dilation, candidate);
+    if (active && !verify) return candidate;
+#endif
+
     Matrix patches(input.rows, input.cols * kernel);
     for (int frame = 0; frame < input.rows; ++frame) {
         auto* patch = patches.row(frame);
@@ -235,7 +274,14 @@ Matrix conv1d(const Matrix& input, const Tensor& weight, const Tensor& bias, int
             for (int channel = 0; channel < input.cols; ++channel) patch[channel * kernel + tap] = source[channel];
         }
     }
-    return linear(patches, weight, &bias);
+    Matrix result = linear(patches, weight, &bias);
+#if defined(NANO_CUDA) && defined(NANO_CUDA_FP32GEMM)
+    if (active && (candidate.rows != result.rows || candidate.cols != result.cols ||
+                   candidate.data.size() != result.data.size() ||
+                   std::memcmp(candidate.data.data(), result.data.data(), result.data.size() * sizeof(float)) != 0))
+        throw std::runtime_error("CUDA boundary convolution differs from host patch path");
+#endif
+    return result;
 }
 
 Matrix group_norm(const Matrix& input, const Tensor& weight, const Tensor& bias) {
@@ -255,7 +301,8 @@ Matrix group_norm(const Matrix& input, const Tensor& weight, const Tensor& bias)
     return normalized;
 }
 
-Matrix boundary_logits(const Model& model, const ChunkView& chunk) {
+Matrix boundary_logits(const Model& model, const ChunkView& chunk,
+                       BoundaryBeforeNorm before = nullptr, void* context = nullptr) {
     const auto weight = [&](const std::string& name) -> const Tensor& { return model.get(std::string(boundary_head) + name); };
     const auto convolve = [&](const Matrix& input, const std::string& name, int dilation = 1) {
         return conv1d(input, weight(name + ".weight"), weight(name + ".bias"), dilation);
@@ -275,10 +322,42 @@ Matrix boundary_logits(const Model& model, const ChunkView& chunk) {
     }
     for (size_t block = 0; block < dilations.size(); ++block) {
         const auto prefix = "blocks." + std::to_string(block) + ".";
+        if (before) before(context, static_cast<int>(block));
         auto normalized = group_norm(activations, weight(prefix + "norm.weight"), weight(prefix + "norm.bias"));
-        auto hidden = convolve(normalized, prefix + "conv", dilations[block]);
-        for (auto& value : hidden.data) value = 0.5f * value * (1 + std::erf(value * 0.7071067811865475f));
-        const auto residual = convolve(hidden, prefix + "pw");
+        const auto residual = [&]() -> Matrix {
+#ifdef NANO_BOUNDARY_ERF_SCREEN
+            // Explicitly separate this experiment from the layout-only change.
+            // Do not assume that every host libm rounds erff identically.
+            Matrix candidate, candidate_hidden;
+            const char* mode = std::getenv("NANO_CUDA_BOUNDARY_CHAIN");
+            const bool verify = mode && std::strcmp(mode, "verify") == 0;
+            const bool enabled = verify || (mode && std::strcmp(mode, "1") == 0);
+            const bool fp_ok = enabled && std::fegetround() == FE_TONEAREST &&
+                               (_mm_getcsr() & 0xe040u) == 0; // RN, no FTZ or DAZ
+            const bool active = fp_ok && cuda_boundary_conv5(normalized,
+                weight(prefix + "conv.weight"), weight(prefix + "conv.bias"), dilations[block],
+                candidate, &weight(prefix + "pw.weight"), &weight(prefix + "pw.bias"),
+                verify ? &candidate_hidden : nullptr);
+            if (active && !verify) return candidate;
+            if (verify && !active)
+                throw std::runtime_error("CUDA boundary chain verification did not dispatch");
+#endif
+            auto hidden = convolve(normalized, prefix + "conv", dilations[block]);
+            for (auto& value : hidden.data)
+                value = 0.5f * value * (1 + std::erf(value * 0.7071067811865475f));
+            Matrix reference = convolve(hidden, prefix + "pw");
+#ifdef NANO_BOUNDARY_ERF_SCREEN
+            if (verify) {
+                const auto same = [](const Matrix& a, const Matrix& b) {
+                    return a.rows == b.rows && a.cols == b.cols && a.data.size() == b.data.size() &&
+                           std::memcmp(a.data.data(), b.data.data(), b.data.size() * sizeof(float)) == 0;
+                };
+                if (!same(candidate_hidden, hidden) || !same(candidate, reference))
+                    throw std::runtime_error("CUDA boundary GELU or pointwise result differs");
+            }
+#endif
+            return reference;
+        }();
         if (residual.cols != activations.cols) throw std::runtime_error("unexpected Nano word boundary block width");
         for (size_t i = 0; i < activations.data.size(); ++i) activations.data[i] += residual.data[i];
     }
@@ -344,7 +423,8 @@ void add_error(std::string* error, const std::string& message) {
 
 std::vector<Word> align_impl(const Model& model, const std::vector<ChunkView>& chunks,
                             const std::string& model_dir, const std::string& text,
-                            const std::string& language, bool refine, std::string* error) {
+                            const std::string& language, bool refine, std::string* error,
+                            const Matrix* early_boundary = nullptr) {
     if (error) error->clear();
     if (text.empty()) return {};
     if (chunks.empty()) throw std::runtime_error("Nano alignment requires audio frames");
@@ -354,10 +434,10 @@ std::vector<Word> align_impl(const Model& model, const std::vector<ChunkView>& c
 
     std::vector<int> ctc_offsets{0}, mel_offsets{0};
     for (const auto& chunk : chunks) {
-        if (chunk.mel.rows <= 0 || chunk.encoded.ctc_state.rows != (chunk.mel.rows + subsampling - 1) / subsampling)
+        if (chunk.frames() <= 0 || chunk.encoded.ctc_state.rows != (chunk.frames() + subsampling - 1) / subsampling)
             throw std::runtime_error("Nano CTC states do not match the audio frames");
         ctc_offsets.push_back(ctc_offsets.back() + chunk.encoded.ctc_state.rows);
-        mel_offsets.push_back(mel_offsets.back() + chunk.mel.rows);
+        mel_offsets.push_back(mel_offsets.back() + chunk.frames());
     }
     int split = 1;
     const int needed = required_frames(targets.labels);
@@ -410,8 +490,16 @@ std::vector<Word> align_impl(const Model& model, const std::vector<ChunkView>& c
         std::vector<std::array<double, 2>> boundary_scores;
         boundary_scores.reserve(size_t(mel_offsets.back()) + 1);
         for (const auto& chunk : chunks) {
-            const auto boundary = boundary_logits(model, chunk);
-            if (boundary.cols != 2) throw std::runtime_error("Nano boundary head must emit start and end scores");
+            Matrix computed;
+            const Matrix* scores = early_boundary;
+            if (!scores && chunk.encoded.boundary_logits.rows) scores = &chunk.encoded.boundary_logits;
+            if (!scores) {
+                computed = boundary_logits(model, chunk);
+                scores = &computed;
+            }
+            const Matrix& boundary = *scores;
+            if (boundary.cols != 2 || boundary.rows != chunk.frames())
+                throw std::runtime_error("Invalid Nano boundary score dimensions");
             for (int frame = 0; frame < boundary.rows; ++frame)
                 boundary_scores.push_back({log_sigmoid(boundary.row(frame)[0]), log_sigmoid(boundary.row(frame)[1])});
         }
@@ -430,10 +518,15 @@ std::vector<Word> align_impl(const Model& model, const std::vector<ChunkView>& c
 
 } // namespace
 
+Matrix compute_boundary_logits(const Model& model, const Matrix& mel, const Encoded& encoded,
+                               BoundaryBeforeNorm before, void* context) {
+    return boundary_logits(model, {mel, encoded}, before, context);
+}
+
 std::vector<Word> align(const Model& model, const Matrix& mel, const Encoded& encoded,
                         const std::string& model_dir, const std::string& text, const std::string& language,
-                        bool refine, std::string* alignment_error) {
-    return align_impl(model, {{mel, encoded}}, model_dir, text, language, refine, alignment_error);
+                        bool refine, std::string* alignment_error, const Matrix* early_boundary) {
+    return align_impl(model, {{mel, encoded}}, model_dir, text, language, refine, alignment_error, early_boundary);
 }
 
 std::vector<Word> align_chunks(const Model& model, const std::vector<AlignmentChunk>& chunks,

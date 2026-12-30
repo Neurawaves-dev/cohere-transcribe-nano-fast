@@ -1,5 +1,50 @@
 # Architecture-specific runtime optimization goal prompt
 
+## Active goal: break the native throughput records
+
+Maximize practical end-to-end transcription **throughput** on this hardware.
+Beating the previous best is a checkpoint, not the finish line. Reprofile
+after each verified gain, then target the next measured bottleneck. “Long hours” refers to
+the duration of the engineering effort, not the duration of the input audio.
+Latency and lightweight memory remain useful constraints, but are not the
+primary objective.
+
+1. **CPU first.** Establish a matched current best on this machine and beat
+   it in sustained transcription throughput (audio seconds processed per
+   wall-clock second, or RTFx; higher is better). Report cold startup
+   separately; a one-time pack/loading win is not a warm throughput win.
+   Keep exact verbatim text and full word timestamps against the reference.
+2. **GPU next, backend-neutral.** Try Vulkan and compare it against the
+   existing native CUDA lane, but choose whichever backend and kernels
+   deliver the highest verified throughput at the same quality. Match
+   audio, model/options, device, clocks, transcript and timestamps. Old
+   bests from different sessions are reference points, not a matched
+   comparison. Vulkan, CUDA, and assembly are options, not requirements.
+3. **Use whatever works.** Try improved execution and memory layout,
+   SIMD or assembly kernels, or an independent native engine when a
+   measured bottleneck justifies it. Neither assembly nor a rewrite is
+   the deliverable. Keep the fast path working through the actual CLI
+   and retain a portable baseline. Track peak RSS/VRAM, working-set
+   growth, dependencies and binary size so throughput is not bought
+   with unnecessary memory.
+4. **Repeat intelligently.** Astra 6.3 Max for implementation and review.
+   Have the lead delegate distinct read-only audits where useful and
+   document each review and implementation. After a measured plateau,
+   reject the tested idea and pass the next distinct hypothesis to a
+   fresh worker. Do not recycle failed trials. Continue after a verified win. Stop only at a documented plateau across
+   plausible bottlenecks, a concrete resource or correctness blocker, or a
+   later direction from Hassan. Do not claim a theoretical maximum.
+5. **Respect test limits.** On the laptop, exactly one worker may build
+   or benchmark at a time; planning can run separately. Use only the
+   one pinned long clip while iterating, no full benchmark, unchanged
+   full timing mode, matched/interleaved runs and exact output checks.
+   Retain raw timing/quality/temperature logs and unsuccessful trials.
+   Do not weaken thermal protection, invent a gain, or count an
+   isolated microbenchmark as an end-to-end improvement.
+
+The following original charter is historical context. Where it recommends
+different models, schedules or full benchmark scope, this active goal wins.
+
 Recommended workflow: the main agent handles planning and orchestration; use
 Luna for scouting and investigation; assign sophisticated implementation to
 GPT-6.2 Sol with XHigh reasoning, using a worker when delegation saves time.

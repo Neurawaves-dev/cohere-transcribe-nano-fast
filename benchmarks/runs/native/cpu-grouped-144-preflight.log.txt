@@ -1,0 +1,32 @@
+# 2026-12-13. Local preflight for Entry 144. Raw stdout below.
+# Scoped to the now-quarantined input-reader prototype BEFORE grouped CPU edits.
+# No Q8 compile, no model load, no inference. Paths below are repository-relative.
+# Both guards: serial, stop >=90 C; thermal type=x86_pkg_temp.
+# First: nice -n 10; sample every 50 ms. Free disk (bytes): 2,796,793,856.
+{"type": "guard_start", "cmd": ["cmake", "-S", "native/nano", "-B", "build/throughput-144", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DNANO_CUDA=OFF", "-DNANO_VULKAN=OFF", "-DNANO_Q8=ON", "-DNANO_PANEL_GEMM=ON"], "start_C": 60.0}
+-- The CXX compiler identification is GNU 16.2.1
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: <user-local-toolchain>/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found PkgConfig: /usr/bin/pkg-config (found version "3.0.10")
+-- Checking for module 'openblas'
+--   Found openblas, version 0.3.34
+-- Checking for module 'sndfile'
+--   Found sndfile, version 1.2.2
+-- Checking for module 'samplerate'
+--   Found samplerate, version 0.2.2
+-- Checking for module 'fftw3f'
+--   Found fftw3f, version 3.3.11
+-- Found nlohmann_json: /usr/share/cmake/nlohmann_json/nlohmann_jsonConfig.cmake (found version "3.12.0")
+-- Found ICU: /usr/include (found version "78.3") found components: uc
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: ./build/throughput-144
+{"type": "guard_end", "peak_C": 69.0, "end_C": 49.0, "elapsed": 0.6537460690014996, "exit": 0}
+{"type": "guard_start", "cmd": ["cmake", "--build", "build/throughput-144", "--target", "nano_audio_input_test", "-j1"], "start_C": 42.0}
+small-test stop peak=90.0C elapsed=0.956s
+# Retry: uclampset -M 160 nice -n 12; 15 ms run / 50 ms pause for child group only.
+{"type": "guard_start", "cmd": ["cmake", "--build", "build/throughput-144", "--target", "nano_audio_input_test", "-j1"], "start_C": 42.0}
+small-test stop peak=91.0C elapsed=0.659s

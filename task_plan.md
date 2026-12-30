@@ -123,3 +123,26 @@ device/host decoder arithmetic) documented in `docs/final-report.md`.
 - Deviations from worktree isolation: single shared tree on branch
   `session-goal` because models and build caches are gitignored assets
   of this checkout; integration is by the main agent after each lane.
+
+## Current addendum — CUDA SASS optimization (Turing sm_75)
+
+**Goal:** optimize the native CUDA lane through SASS-level schedule and
+instruction edits on the GTX 1650 Ti, with exact transcript and all word
+timestamps preserved on the target fixture before corpus checks.
+
+**Plan document:** `docs/cuda-sass-plan.md`.
+
+- [x] Lift the CUDA Explorer `sm_75` schedule-edit suspension consistently
+  across Rust, FFI, Python and `sass_rs`; leave the fail-closed map/hook for
+  future architectures.
+- [x] Rebuild scheduling/patching tools and verify Python scheduling on a
+  real `sm_75` cubin (`attn_fused2_kernel<2>`, 1,288 instructions).
+- [ ] Clean stale suspension messages/docs and run affected tool tests.
+- [ ] Use the available quantized Q8_0 checkpoint for the runtime model
+  input after the full BF16 checkpoint is no longer present locally.
+- [ ] Record a working baseline request from the native CUDA binary on the
+  pinned English fixture.
+- [ ] Validate one real same-size `sm_75` schedule patch end-to-end on the
+  GTX 1650 Ti, checking exact text and all 41 word/timestamp records.
+- [ ] Iterate SASS edits on hot `cuda.cu` kernels, keeping only exact and
+  measured improvements; update ledger/docs and commit each kept variant.

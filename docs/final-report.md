@@ -84,6 +84,43 @@ interleaved ratios are the primary evidence).
 
 ## Experiment ledger (kept / rejected)
 
+**CUDA cache writer (Entry 149):** [Direct decoder K/V stores](cuda-decoder-cache-write-149.md).
+First-step cache rows and all pinned outputs matched. Thermal throttling
+invalidated the matched speed comparison, so the path remains opt-in.
+
+**CUDA overlap experiment (Entry 148):** [Warm encoder/boundary interleave](cuda-boundary-overlap-148.md).
+Same-binary matched comparison reached 110.743 → 113.783× (+2.74%)
+on the one pinned clip. All outputs and five raw diagnostic matrices
+matched; default off.
+
+**CUDA correctness fix (Entry 147):** [Host-to-device cross-V upload](cuda-cross-v-147.md).
+Separate corrected-binary sanity screen: 94.735 → 109.023× warm with
+both timing changes; six replies and a decoder diagnostic matched the
+pinned output. One A→B order, not an estimate of the fix's own speed.
+
+**CUDA follow-up (Entry 146):** [Resident boundary chain](cuda-boundary-146.md).
+Both optimizations vs both disabled on a single build with deterministic
+Lt selection: warm median 271.817 → 233.475 ms, 94.48 → 109.99 RTFx;
+all 12 replies identical to the pinned text and 41 timed words. Diagnostic
+hidden and pointwise outputs matched byte-for-byte on this clip. Both
+experiments stay opt-in. This gain includes rather than adds to Entry 145.
+
+**CUDA follow-up (Entry 145):** [On-device five-tap expansion](gpu-screen-145.md).
+One pinned boundary-timed request shape, two orders, four warm observations per
+arm. Median wall 272.240 → 256.667 ms, median RTFx 94.33 → 100.05.
+All outputs matched the pinned text and all 41 word records. Default off.
+
+**CPU candidate (Entry 144):** [Grouped Nano decoder projections](cpu-grouped-q8.md).
+Default off. Kernel-local no-FMA restored all 49,152 synthetic FP32 outputs
+bitwise. Two pinned control attempts stopped at 100 °C before a reply;
+CPU transcript and throughput remain unverified for this candidate.
+
+**CPU follow-up (Entry 143, separate from corpus results):**
+[Parallel Q8 first-use packing](cpu-weight-packing.md). One pinned 25.68 s
+English clip with boundary timestamps; first wall 4.327 → 3.541 s; no
+attributable steady-state gain. See the linked record for thermal and
+sample-size limitations.
+
 | ID | Change | Verdict | Evidence |
 |---|---|---|---|
 | E1 | Single-row SGEMV dispatch | KEEP | ratios 0.845–0.927, decoder stage 0.738 |
@@ -375,3 +412,12 @@ above.
   fresh fixture passes all stages at ~1e-6 rel RMS, and the
   measured restoration cost on a corpus subset is ~13%
   aggregate CPU speed.
+
+## Current packed Q8 release qualification
+
+The opt-in packed CUDA Q8 path and the newer individual-clip screens
+are documented separately in [Entry 150](cuda-q8-150.md) and
+[the batch-one validation follow-up](packed-q8-b1-followup.md). Current
+stock packed-Q8 verbatim output matches 26/28 official reference transcripts
+on the pinned fixtures. Scratch cache-sharing, cache-quantization and
+batch-one ablations did not alter the shipped implementation.

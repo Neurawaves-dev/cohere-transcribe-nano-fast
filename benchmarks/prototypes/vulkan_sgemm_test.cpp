@@ -20,9 +20,9 @@ int main(){
         {
             const int REPS=20;
             nano::Matrix y2(M,N);
-            std::vector<double> tv[6];
-            const char* knames[6]={"","tiled","tiled32","rb","wtile","tiled32v2"};
-            for(int rot=0;rot<3;rot++) for(int kern=1;kern<=5;kern++){
+            std::vector<double> tv[7];
+            const char* knames[7]={"","tiled","tiled32","rb","wtile","tiled32v2","tiled128"};
+            for(int rot=0;rot<8;rot++) for(int kern=1;kern<=6;kern++){
                 setenv("NANO_VULKAN_KERNEL", knames[kern], 1);
                 for(int r=0;r<3;r++) nano::vulkan_linear(x,w,nullptr,y2);
                 auto t0=std::chrono::steady_clock::now();
@@ -36,7 +36,7 @@ int main(){
             for(int r=0;r<REPS;r++) cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,M,N,K,1.f,x.data.data(),K,w.data.data(),K,0.f,cy.data(),N);
             double cms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t2).count()/REPS;
             double gf=2.0*M*N*K;
-            printf("  timing tiled %.3f ms (%.0f GF) tiled32 %.3f ms (%.0f GF) rb %.3f ms (%.0f GF) wtile %.3f ms (%.0f GF) t32v2 %.3f ms (%.0f GF) cblas %.3f ms (%.0f GF)\n", med(tv[1]), gf/med(tv[1])/1e6, med(tv[2]), gf/med(tv[2])/1e6, med(tv[3]), gf/med(tv[3])/1e6, med(tv[4]), gf/med(tv[4])/1e6, med(tv[5]), gf/med(tv[5])/1e6, cms, gf/cms/1e6);
+            printf("  timing tiled %.3f ms (%.0f GF) tiled32 %.3f ms (%.0f GF) rb %.3f ms (%.0f GF) wtile %.3f ms (%.0f GF) t32v2 %.3f ms (%.0f GF) t128 %.3f ms (%.0f GF) cblas %.3f ms (%.0f GF)\n", med(tv[1]), gf/med(tv[1])/1e6, med(tv[2]), gf/med(tv[2])/1e6, med(tv[3]), gf/med(tv[3])/1e6, med(tv[4]), gf/med(tv[4])/1e6, med(tv[5]), gf/med(tv[5])/1e6, med(tv[6]), gf/med(tv[6])/1e6, cms, gf/cms/1e6);
         }
     }
     return 0;

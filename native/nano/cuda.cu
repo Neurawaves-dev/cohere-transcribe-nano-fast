@@ -5,6 +5,7 @@
 #include <cuda_fp16.h>
 #include <cufft.h>
 #include <cuda_runtime.h>
+#include <math_constants.h>
 
 #include <algorithm>
 #include <chrono>
@@ -17,6 +18,7 @@
 #include <thread>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace nano {
@@ -86,6 +88,8 @@ private:
     std::size_t bytes = 0;
 };
 
+#include "cuda_q8.cuh"
+
 __global__ void convert_to_half(const float* input, __half* output, std::size_t size) {
     const std::size_t index = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
     if (index < size) {
@@ -93,6 +97,38 @@ __global__ void convert_to_half(const float* input, __half* output, std::size_t 
     }
 }
 
+
+#ifdef NANO_CUDA_FP32GEMM
+#include "cuda_boundary.cuh"
+// CUDA erff itself can differ from the host in the final bits. Keep the
+// original FP32 argument, evaluate erf in double, then round once to FP32.
+// Reject a whole block near a binary32 rounding midpoint, on subnormals
+// or on non-finite input. This screen is not a proof for every libm/device.
+__global__ void boundary_gelu_checked(float* values, const float* bias, int* fallback) {
+    const int idx = blockIdx.x * 256 + threadIdx.x;
+    const float x = __fadd_rn(values[idx], bias[threadIdx.x]);
+    const float a = __fmul_rn(x, 0.7071067811865475f);
+    const double e = ::erf(static_cast<double>(a));
+    // A normal binary32 significand drops 52 - 23 = 29 binary64 bits.
+    const unsigned tail = static_cast<unsigned>(__double_as_longlong(e)) & 0x1fffffffU;
+    if (!isfinite(x) || !isfinite(e) || (x != 0 && (fabsf(a) < 0x1p-126f || fabs(e) < 0x1p-126)) ||
+        (tail >= 0x10000000U - 8 && tail <= 0x10000000U + 8))
+        atomicExch(fallback, 1);
+    values[idx] = __fmul_rn(__fmul_rn(0.5f, x), __fadd_rn(1.0f, __double2float_rn(e)));
+}
+
+// Same interleaved (channel, tap) rows as conv1d in alignment.cpp. The
+// positive zero at the edges reproduces a value-initialized host Matrix.
+__global__ void boundary_patches5(const float* input, float* patches,
+                                  int frames, int channels, int dilation) {
+    const int col = blockIdx.x * blockDim.x + threadIdx.x;
+    const int frame = blockIdx.y;
+    if (col >= channels * 5) return;
+    const int source = frame + dilation * (col % 5 - 2);
+    patches[frame * channels * 5 + col] =
+        source >= 0 && source < frames ? input[source * channels + col / 5] : 0.0f;
+}
+#endif
 
 // Split-K GEMV: one 128-thread block per output row, block reduction.
 __global__ void matrix_vector_splitk(const __half2* weights, const float2* input, float* output,
@@ -786,7 +822,7 @@ __global__ void axpy_scaled_kernel(float* x, const float* y, float scale, std::s
     if (i < n) x[i] = __fadd_rn(x[i], __fmul_rn(scale, y[i]));
 }
 
-__global__ void argmax_kernel(const float* x, int* token, int n) {
+__global__ void argmax_kernel(const float* x, int* token, int n, int* cursor = nullptr) {
     __shared__ float best_val[256];
     __shared__ int best_idx[256];
     float local_best = -1e30f;
@@ -810,7 +846,10 @@ __global__ void argmax_kernel(const float* x, int* token, int n) {
         }
         __syncthreads();
     }
-    if (threadIdx.x == 0) *token = best_idx[0];
+    if (threadIdx.x == 0) {
+        if (cursor) token[++*cursor] = best_idx[0];
+        else *token = best_idx[0];
+    }
 }
 
 __global__ void rms_norm_seq_kernel(const float* x, float* y, const float* w, int width, float eps) {
@@ -852,12 +891,19 @@ __device__ __forceinline__ float block_reduce_max_8(float v, float* smem) {
 // Fused split-key single-query attention (dim==64): block per (head, key-chunk)
 // computes local softmax stats and unnormalized AV partials; a tiny reduce
 // kernel combines chunks. Replaces the 3-kernel parallel attention sequence.
-template<int QMODE>
+template<int QMODE, bool Dynamic = false>
 __global__ void attn_fused2_kernel(const float* q, const float* K, const float* V,
                                    float* out_partial, float* chunk_max, float* chunk_sum,
                                    int heads, int kv_heads, int dim, int key_width,
                                    int length, float scale, int nchunks,
-                                   const float* qn_w, const float* cos_row, const float* sin_row, float eps) {
+                                   const float* qn_w, const float* cos_row, const float* sin_row, float eps,
+                                   const int* cursor = nullptr) {
+    if constexpr (Dynamic) {
+        const int pos = *cursor;
+        length = pos + 1;
+        cos_row += pos * 64;
+        sin_row += pos * 64;
+    }
     __shared__ float scores[128];
     __shared__ float partials[8][128];
     __shared__ float red[8];
@@ -955,9 +1001,9 @@ __global__ void attn_fused2_kernel(const float* q, const float* K, const float* 
         float acc = 0.f;
         #pragma unroll
         for (int w = 0; w < 8; ++w) acc += partials[w][tid];
-        out_partial[(std::size_t(blockIdx.x) * 128) + tid] = acc;
+        out_partial[(std::size_t(blockIdx.x) * 128) + tid] = Dynamic && nchunks == 1 ? acc/sum : acc;
     }
-    if (tid == 0) {
+    if (tid == 0 && (!Dynamic || nchunks != 1)) {
         chunk_max[blockIdx.x] = mx;
         chunk_sum[blockIdx.x] = sum;
     }
@@ -970,12 +1016,15 @@ __global__ void convert_f32_f16_kernel(const float* in, __half* out, std::size_t
 
 // Fused split-key attention with FP16 cross KV (chunk=128): same structure as
 // attn_fused2_kernel but K/V loads are FP16 (halved KV traffic from DRAM).
-template<int QMODE>
+template<int QMODE, bool Dynamic = false>
 __global__ void attn_fused2_fp16_kernel(const float* q, const __half* K, const __half* V,
                                    float* out_partial, float* chunk_max, float* chunk_sum,
                                    int heads, int kv_heads, int dim, int key_width,
                                    int length, float scale, int nchunks,
-                                   const float* qn_w, const float* cos_row, const float* sin_row, float eps) {
+                                   const float* qn_w, const float* cos_row, const float* sin_row, float eps,
+                                   const int* frames = nullptr) {
+    if constexpr (Dynamic) length = *frames;
+
     __shared__ float scores[128];
     __shared__ float partials[8][128];
     __shared__ float red[8];
@@ -1121,6 +1170,36 @@ __global__ void qknorm_rope_seq_kernel(float* x, const float* w, const float* co
     }
 }
 
+
+// Model-specialized cache writer: one CTA per K/V head, exact K arithmetic,
+// direct stores to the final cache row. V is copied unchanged in parallel.
+__global__ void decoder_cache_write(const float* raw_k, const float* raw_v,
+                                    float* cache_k, float* cache_v,
+                                    const float* weight, const float* cos_row,
+                                    const float* sin_row, int dim, float eps, const int* cursor = nullptr) {
+    if (cursor) {
+        const int pos = *cursor;
+        cache_k += pos * 512;
+        cache_v += pos * 512;
+        cos_row += pos * 64;
+        sin_row += pos * 64;
+    }
+    __shared__ float sums[4];
+    const int i = threadIdx.x;
+    const int base = blockIdx.x * dim;
+    const float k = i < dim ? raw_k[base + i] : 0.f;
+    const float sum = block_reduce_sum_par(__fmul_rn(k, k), sums);
+    if (i < dim) cache_v[base + i] = raw_v[base + i];
+    if (i >= dim / 2) return;
+    const float scale = __fdiv_rn(1.f, sqrtf(__fadd_rn(__fdiv_rn(sum, float(dim)), eps)));
+    const float a = __fmul_rn(__fmul_rn(k, scale), weight[i]);
+    const int j = i + dim / 2;
+    const float b = __fmul_rn(__fmul_rn(raw_k[base + j], scale), weight[j]);
+    const float c = cos_row[i], s = sin_row[i];
+    cache_k[base + i] = __fsub_rn(__fmul_rn(a, c), __fmul_rn(b, s));
+    cache_k[base + j] = __fadd_rn(__fmul_rn(b, c), __fmul_rn(a, s));
+}
+
 __global__ void qknorm_seq_kernel(float* x, const float* w, int heads, int head_dim,
                                   int stride_cols, float eps) {
     __shared__ float red[4];
@@ -1139,6 +1218,8 @@ void launch_conversion(const float* input, __half* output, std::size_t size) {
     convert_to_half<<<blocks, conversion_threads>>>(input, output, size);
     check(cudaGetLastError(), "launch CUDA FP32 to FP16 conversion");
 }
+
+#include "cuda_q8_decoder.cuh"
 
 struct FusedFF {
     DeviceBuffer w;
@@ -1217,6 +1298,16 @@ public:
     }
 
     ~Backend() {
+        if (resident_heads || resident_misses)
+            std::fprintf(stderr,"CUDA resident boundary calls=%zu fallbacks=%zu\n",resident_heads,resident_misses);
+        if (boundary_chains || boundary_fallbacks) {
+            std::fprintf(stderr, "CUDA boundary chain calls=%zu fallbacks=%zu hidden_roundtrip=%zu\n",
+                         boundary_chains, boundary_fallbacks, boundary_chain_bytes);
+        }
+        if (boundary_patch_calls) {
+            std::fprintf(stderr, "CUDA boundary patches calls=%zu raw_h2d=%zu avoided_h2d=%zu\n",
+                         boundary_patch_calls, boundary_input_bytes, 4 * boundary_input_bytes);
+        }
         std::fprintf(stderr,
                      "CUDA linear device=\"%s\" sm=75 gemm=%zu matvec=%zu cpu_fallback=%zu tensors=%zu fp16_weight_bytes=%zu\n",
                      device_name.c_str(), gemm_calls, matvec_calls, fallback_calls, weights.size(), weight_bytes);
@@ -1230,6 +1321,7 @@ public:
                 cublasLtMatmulDescDestroy(arm.op);
             }
         }
+        if (pinned_buf) cudaFreeHost(pinned_buf);
         if (fft_plan) cufftDestroy(fft_plan);
         cublasDestroy(blas);
         if (lt) cublasLtDestroy(lt);
@@ -1536,6 +1628,12 @@ public:
 
     void gemm_tn_tensor(int N, int M, int K, const Tensor& w, const float* X, int ldX,
                         float* Y, int ldY, const char* what) {
+        if (w.packed()) {
+            if (N != w.shape[0] || K != w.shape[1] || ldY != N)
+                throw std::runtime_error("Invalid CUDA Q8 matrix stride");
+            q8.linear(w, X, M, ldX, Y);
+            return;
+        }
         if (use_lt && M >= 64 && w.shape.size() >= 2 &&
             static_cast<std::size_t>(N) * static_cast<std::size_t>(K) >= (1u << 19) &&
             w.data.size() == static_cast<std::size_t>(N) * K) {
@@ -1567,11 +1665,13 @@ public:
                           &beta, Y, ldY), what);
     }
 
-    bool linear(const Matrix& input, const Tensor& weight, const Tensor* bias, Matrix& output) {
+    bool linear(const Matrix& input, const Tensor& weight, const Tensor* bias, Matrix& output,
+                int patch_dilation = 0, const Tensor* pw = nullptr, const Tensor* pw_bias = nullptr,
+                Matrix* verify_hidden = nullptr) {
         const std::lock_guard<std::mutex> lock(mutex);
         // Small projections stay on the CPU to avoid PCIe copies and GPU launch latency.
         const bool matvec = input.rows == 1;
-        if (input.rows <= 0 || weight.data.size() < minimum_weight_elements || (matvec && input.cols % 2)) {
+        if (input.rows <= 0 || (!weight.packed() && weight.data.size() < minimum_weight_elements) || (matvec && input.cols % 2)) {
             ++fallback_calls;
             return false;
         }
@@ -1582,18 +1682,38 @@ public:
         }
 
 #ifdef NANO_CUDA_FP32GEMM
-        const __half* device_weights = matvec ? cached_weights(weight) : nullptr;
+        const __half* device_weights = matvec && !weight.packed() ? cached_weights(weight) : nullptr;
 #else
-        const __half* device_weights = cached_weights(weight);
+        const __half* device_weights = weight.packed() ? nullptr : cached_weights(weight);
 #endif
         const std::size_t input_bytes = input.data.size() * sizeof(float);
         const std::size_t output_bytes = output.data.size() * sizeof(float);
-        float_workspace.reserve(input_bytes);
+        const int taps = patch_dilation ? 5 : 1;
+        float_workspace.reserve(input_bytes * taps);
         device_output.reserve(output_bytes);
         const float* device_input = float_workspace.data<float>();
-        check(cudaMemcpy(float_workspace.data<float>(), input.data.data(), input_bytes, cudaMemcpyHostToDevice),
-              "copy CUDA linear activation to device");
-        if (matvec) {
+#ifdef NANO_CUDA_FP32GEMM
+        if (patch_dilation) {
+            // Only cuda_boundary_conv5 supplies this path. The 256-wide
+            // destination fits the 128/256-wide source; stream 0 orders the
+            // expansion before cuBLAS overwrites it. No new device buffer.
+            check(cudaMemcpy(device_output.data<float>(), input.data.data(), input_bytes, cudaMemcpyHostToDevice),
+                  "copy CUDA raw boundary activation");
+            const dim3 grid((input.cols * taps + 255) / 256, input.rows);
+            boundary_patches5<<<grid, 256>>>(device_output.data<float>(), float_workspace.data<float>(),
+                                             input.rows, input.cols, patch_dilation);
+            check(cudaGetLastError(), "expand CUDA boundary patches");
+            ++boundary_patch_calls;
+            boundary_input_bytes += input_bytes;
+        } else
+#endif
+        {
+            check(cudaMemcpy(float_workspace.data<float>(), input.data.data(), input_bytes, cudaMemcpyHostToDevice),
+                  "copy CUDA linear activation to device");
+        }
+        if (weight.packed()) {
+            q8.linear(weight, device_input, input.rows, input.cols, device_output.data<float>());
+        } else if (matvec) {
             const int blocks = (output.cols + warps_per_block - 1) / warps_per_block;
             matrix_vector<<<blocks, warp_size * warps_per_block>>>(
                 reinterpret_cast<const __half2*>(device_weights), reinterpret_cast<const float2*>(device_input),
@@ -1601,9 +1721,8 @@ public:
             check(cudaGetLastError(), "launch CUDA FP16 weight matrix-vector product");
         } else {
 #ifdef NANO_CUDA_FP32GEMM
-            const float alpha = 1.0f;
-            const float beta = 0.0f;
-            gemm_tn_tensor(output.cols, input.rows, input.cols, weight, device_input, input.cols, device_output.data<float>(), output.cols, "cuBLAS FP32 matrix product");
+            gemm_tn_tensor(output.cols, input.rows, input.cols * taps, weight, device_input, input.cols * taps,
+                           device_output.data<float>(), output.cols, "cuBLAS FP32 matrix product");
 #else
             half_workspace.reserve(input.data.size() * sizeof(__half));
             auto* half_input = half_workspace.data<__half>();
@@ -1619,7 +1738,39 @@ public:
 #endif
         }
 
-        check(cudaMemcpy(output.data.data(), device_output.data<float>(), output_bytes, cudaMemcpyDeviceToHost),
+        const float* source = device_output.data<float>();
+#ifdef NANO_CUDA_FP32GEMM
+        if (pw) {
+            // Only 256-wide checkpoint blocks with five taps are eligible.
+            // Their patches are dead after GEMM; reuse these bytes first for
+            // the fallback flag and then for the pointwise projection.
+            int* flag = float_workspace.data<int>();
+            check(cudaMemsetAsync(flag, 0, sizeof(int), 0), "reset boundary rounding flag");
+            const float* bias_d = cached_weights_f32(*bias);
+            boundary_gelu_checked<<<input.rows, 256>>>(device_output.data<float>(), bias_d, flag);
+            check(cudaGetLastError(), "launch checked CUDA boundary GELU");
+            int uncertain = 0;
+            check(cudaMemcpy(&uncertain, flag, sizeof(int), cudaMemcpyDeviceToHost),
+                  "read boundary rounding flag");
+            if (uncertain) {
+                ++boundary_fallbacks;
+                return false; // caller still owns the pristine normalized input
+            }
+            if (verify_hidden) {
+                *verify_hidden = Matrix(input.rows, 256);
+                check(cudaMemcpy(verify_hidden->data.data(), source, output_bytes, cudaMemcpyDeviceToHost),
+                      "copy boundary GELU for diagnostic comparison");
+            }
+            gemm_tn_tensor(256, input.rows, 256, *pw, source, 256, float_workspace.data<float>(), 256,
+                           "CUDA boundary pointwise product");
+            source = float_workspace.data<float>();
+            bias = pw_bias;
+            ++boundary_chains;
+            boundary_chain_bytes += 2 * output_bytes;
+            ++gemm_calls;
+        }
+#endif
+        check(cudaMemcpy(output.data.data(), source, output_bytes, cudaMemcpyDeviceToHost),
               "copy CUDA linear output to host");
         if (bias) {
             for (int t = 0; t < output.rows; ++t) {
@@ -1694,38 +1845,53 @@ public:
         const int rows1 = t1 * f1;
         const int rows2 = t2 * f2;
         if (!mel_dev_in) ff_input.reserve(mel->data.size() * sizeof(float));
-        pf_patches.reserve(static_cast<std::size_t>(rows0) * 9 * sizeof(float));
-        pf_a.reserve(static_cast<std::size_t>(std::max({rows0 * c0, rows1 * out3, rows2 * out6})) * sizeof(float));
+        const bool paired = out_w.packed() && mel_cols == 128 && c0 == 256 && out3 == 256 && out6 == 256;
+        if (!paired) pf_patches.reserve(static_cast<std::size_t>(rows0) * 9 * sizeof(float));
+        // Reuse pf_a for the alignment workspace after the frontend.
+        const size_t boundary_bytes = size_t(mel_rows)*2048*sizeof(float) +
+                                      (mel_rows+2)*sizeof(double)+sizeof(int);
+        const size_t feature_bytes = size_t(std::max({paired ? 0 : rows0*c0,rows1*out3,rows2*out6}))*sizeof(float);
+        pf_a.reserve(paired ? std::max(feature_bytes,boundary_bytes) : feature_bytes);
         pf_b.reserve(static_cast<std::size_t>(std::max(rows1 * c0, rows2 * out3)) * sizeof(float));
-        pf_flat.reserve(static_cast<std::size_t>(t2) * out6 * f2 * sizeof(float));
-        ff_output.reserve(static_cast<std::size_t>(t2) * width_out * sizeof(float));
+        if (!paired) pf_flat.reserve(static_cast<std::size_t>(t2) * out6 * f2 * sizeof(float));
+        const std::size_t state_bytes = static_cast<std::size_t>(t2) * width_out * sizeof(float);
+        if (output) ff_output.reserve(state_bytes);
+        else enc_x.reserve(state_bytes);
         float* device_mel = mel_dev_in ? const_cast<float*>(mel_dev_in) : ff_input.data<float>();
         float* device_patches = pf_patches.data<float>();
         float* fa = pf_a.data<float>();
         float* fb = pf_b.data<float>();
         float* device_flat = pf_flat.data<float>();
-        float* device_state = ff_output.data<float>();
+        float* device_state = output ? ff_output.data<float>() : enc_x.data<float>();
         if (!mel_dev_in) {
             check(cudaMemcpy(device_mel, mel->data.data(), mel->data.size() * sizeof(float),
                              cudaMemcpyHostToDevice),
                   "copy mel input to device");
         }
-        const float alpha = 1.0f;
-        const float beta = 0.0f;
         auto launch_bias_silu = [&](float* x, std::size_t total, const float* bias, int cols) {
+            if (paired && cols == 256) {
+                q8_bias_silu256<<<total/256,256>>>(x,bias);
+                return;
+            }
             const unsigned int blocks = static_cast<unsigned int>((total + 255) / 256);
             bias_add_rows<<<blocks, 256>>>(x, bias, total, cols);
             silu_elements<<<blocks, 256>>>(x, total);
         };
-        im2col_kernel<<<(rows0 + 255) / 256, 256>>>(device_mel, device_patches, mel_rows,
-                                                    mel_cols, t0, f0);
-        check(cudaGetLastError(), "launch im2col");
-        gemm_tn_tensor(c0, rows0, 9, conv0_w, device_patches, 9, fa, c0, "cuBLAS mel convolution");
-        launch_bias_silu(fa, static_cast<std::size_t>(rows0) * c0, b_conv0, c0);
-        check(cudaGetLastError(), "launch mel bias/SiLU");
-        spatial_depthwise_kernel<<<(rows1 * c0 + 255) / 256, 256>>>(
-            fa, fb, w_sd1, b_sd1, t0, f0, c0, t1, f1);
-        check(cudaGetLastError(), "launch spatial depthwise 1");
+        if (paired) {
+            q8_frontend_pair<<<dim3(8,(t1+3)/4,8),256>>>(device_mel,cached_weights_f32(conv0_w),
+                                                        b_conv0,w_sd1,b_sd1,fb,mel_rows);
+            check(cudaGetLastError(),"launch paired Q8 frontend");
+        } else {
+            im2col_kernel<<<(rows0 + 255) / 256, 256>>>(device_mel, device_patches, mel_rows,
+                                                        mel_cols, t0, f0);
+            check(cudaGetLastError(), "launch im2col");
+            gemm_tn_tensor(c0, rows0, 9, conv0_w, device_patches, 9, fa, c0, "cuBLAS mel convolution");
+            launch_bias_silu(fa, static_cast<std::size_t>(rows0) * c0, b_conv0, c0);
+            check(cudaGetLastError(), "launch mel bias/SiLU");
+            spatial_depthwise_kernel<<<(rows1 * c0 + 255) / 256, 256>>>(
+                fa, fb, w_sd1, b_sd1, t0, f0, c0, t1, f1);
+            check(cudaGetLastError(), "launch spatial depthwise 1");
+        }
         gemm_tn_tensor(out3, rows1, c0, proj3_w, fb, c0, fa, out3, "cuBLAS projection 3");
         launch_bias_silu(fa, static_cast<std::size_t>(rows1) * out3, b_proj3, out3);
         check(cudaGetLastError(), "launch projection3 bias/SiLU");
@@ -1733,19 +1899,22 @@ public:
             fa, fb, w_sd2, b_sd2, t1, f1, out3, t2, f2);
         check(cudaGetLastError(), "launch spatial depthwise 2");
         gemm_tn_tensor(out6, rows2, out3, proj6_w, fb, out3, fa, out6, "cuBLAS projection 6");
-        launch_bias_silu(fa, static_cast<std::size_t>(rows2) * out6, b_proj6, out6);
-        check(cudaGetLastError(), "launch projection6 bias/SiLU");
-        transpose_channels<<<(rows2 * out6 + 255) / 256, 256>>>(fa, device_flat, t2, f2, out6);
-        check(cudaGetLastError(), "launch channel transpose");
-        const int flat_cols = out6 * f2;
-        gemm_tn_tensor(width_out, t2, flat_cols, out_w, device_flat, flat_cols, device_state, width_out, "cuBLAS frontend output projection");
-        {
-            const std::size_t total = static_cast<std::size_t>(t2) * width_out;
-            const unsigned int blocks = static_cast<unsigned int>((total + 255) / 256);
-            bias_add_rows<<<blocks, 256>>>(device_state, b_out, total, width_out);
-            check(cudaGetLastError(), "launch frontend output bias");
+        if (paired) {
+            q8.frontend(fa,b_proj6,t2,out_w,b_out,device_state);
+        } else {
+            launch_bias_silu(fa, static_cast<std::size_t>(rows2) * out6, b_proj6, out6);
+            check(cudaGetLastError(), "launch projection6 bias/SiLU");
+            transpose_channels<<<(rows2 * out6 + 255) / 256, 256>>>(fa, device_flat, t2, f2, out6);
+            check(cudaGetLastError(), "launch channel transpose");
+            const int flat_cols = out6 * f2;
+            gemm_tn_tensor(width_out, t2, flat_cols, out_w, device_flat, flat_cols, device_state, width_out, "cuBLAS frontend output projection");
+            {
+                const std::size_t total = static_cast<std::size_t>(t2) * width_out;
+                const unsigned int blocks = static_cast<unsigned int>((total + 255) / 256);
+                bias_add_rows<<<blocks, 256>>>(device_state, b_out, total, width_out);
+                check(cudaGetLastError(), "launch frontend output bias");
+            }
         }
-        const std::size_t state_bytes = static_cast<std::size_t>(t2) * width_out * sizeof(float);
         if (output) {
             *output = Matrix(t2, width_out);
             check(cudaMemcpy(output->data.data(), device_state,
@@ -1753,10 +1922,6 @@ public:
                              cudaMemcpyDeviceToHost),
                   "copy encoder state to host");
         } else {
-            enc_x.reserve(state_bytes);
-            check(cudaMemcpyAsync(enc_x.data<float>(), device_state, state_bytes,
-                                  cudaMemcpyDeviceToDevice, 0),
-                  "copy encoder state device-resident");
             enc_rows = t2;
             enc_cols = width_out;
             enc_valid = true;
@@ -1858,6 +2023,23 @@ public:
     }
 
 
+    void upload_q8(const int8_t* bytes, size_t size, size_t offset, size_t total, size_t matrices) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        check(cudaSetDevice(device), "select device for CUDA Q8 upload");
+        q8.upload(bytes, size, offset, total, matrices);
+    }
+
+    void decode_q8(const Model& model, const Matrix& encoder, const std::vector<int>& prompt,
+                   int limit, int eos, std::vector<int>& generated, uint64_t ticket) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        check(cudaSetDevice(device), "select device for CUDA Q8 decoder");
+        if (ticket && ticket != pending_ticket) throw std::runtime_error("Expired CUDA encoder handoff");
+        pending_ticket = 0;
+        q8_decoder.run(q8, model, encoder, ticket ? final_rows : Q8Rows{},
+                       ticket ? final_frames : encoder.rows, prompt, limit, eos, generated,
+                       [this](const Tensor& w) { return cached_weights_f32(w); });
+    }
+
     bool decode_continue(const Model& model, const std::vector<DevKvRef>& self_kv,
                          const std::vector<DevKvRef>& cross_kv, const Matrix& cos_all,
                          const Matrix& sin_all, int heads, int kv_heads, int dim, float eps,
@@ -1953,7 +2135,9 @@ public:
         check(cudaMemcpy(dsin.data<float>(), sin_all.data.data(),
                          sin_all.data.size() * sizeof(float), cudaMemcpyHostToDevice),
               "upload rotary sines");
-        const float* emb_f32 = cached_weights_f32(embedding);
+        const bool packed = embedding.packed();
+        const auto emb_q8 = packed ? q8.view(embedding,false) : Q8View{};
+        const float* emb_f32 = packed ? nullptr : cached_weights_f32(embedding);
         std::vector<DeviceBuffer> selfK(layers), selfV(layers), crossK(layers), crossV(layers);
         std::vector<DeviceBuffer> crossK16(layers), crossV16(layers);
         for (int layer = 0; layer < layers; ++layer) {
@@ -1978,7 +2162,7 @@ public:
                   "upload cross K");
             check(cudaMemcpy(crossV[layer].data<float>(), cross_kv[layer].v->data.data(),
                              static_cast<std::size_t>(te) * cross_width * sizeof(float),
-                             cudaMemcpyDeviceToDevice),
+                             cudaMemcpyHostToDevice),
                   "upload cross V");
             if (use_attn_fp16kv) {
                 crossK16[layer].reserve(static_cast<std::size_t>(te) * cross_width * sizeof(__half));
@@ -2058,6 +2242,10 @@ public:
     using SessScope = SessProf::Scope;
         auto gemv = [&](const Tensor& w, const float* in, float* out) {
             SessScope _sp(sess_prof.get(), SP_GEMV);
+            if (packed) {
+                q8.mv<Q8MV::Linear>(q8.view(w,false), in, out);
+                return;
+            }
             if (use_i8gemv && w.shape.size() == 2 && w.shape[1] >= 1024 && w.shape[1] % 64 == 0) {
                 if (const I8Weight* iw = cached_i8_weights(w)) {
                     matrix_vector_i8g64<<<(w.shape[0] + 3) / 4, 128>>>(iw->w.data<int8_t>(), iw->scales.data<float>(), in, out,
@@ -2087,6 +2275,11 @@ public:
             check(cudaGetLastError(), "launch decoder session RMSNorm");
         };
         auto gemv_norm = [&](const Tensor& w, const Tensor& norm_w, const float* in, float* out) {
+            if (packed) {
+                rms(in, h, norm_w);
+                gemv(w, h, out);
+                return;
+            }
             if (use_normfold && use_i8gemv && w.shape.size() == 2 && w.shape[1] >= 1024 &&
                 w.shape[1] % 64 == 0 && norm_w.data.size() == static_cast<std::size_t>(w.shape[1])) {
                 if (const I8Weight* iw = cached_i8_weights(w, &norm_w)) {
@@ -2103,6 +2296,12 @@ public:
         };
         auto gemv_norm_qkv = [&](const Tensor& wq, const Tensor& wk, const Tensor& wv,
                                  const Tensor& norm_w, const float* in, float* out) -> bool {
+            if (packed) {
+                rms(in, h, norm_w);
+                SessScope _sp(sess_prof.get(), SP_GEMV);
+                q8.mv<Q8MV::QKV>(q8.view(wq,false), h, out, q8.view(wk,false), q8.view(wv,false));
+                return true;
+            }
             if (!use_merged_gemv || !use_normfold || !use_i8gemv) return false;
             if (wq.shape.size() != 2 || wk.shape.size() != 2 || wv.shape.size() != 2) return false;
             const int K = wq.shape[1];
@@ -2205,15 +2404,34 @@ public:
                 dcsum.data<float>(), out, heads, dim, nchunks);
             check(cudaGetLastError(), "launch decoder fused Q attention reduce");
         };
+        auto residual = [&](const Tensor& w, const float* in) {
+            if (packed) {
+                SessScope _sp(sess_prof.get(), SP_GEMV);
+                q8.mv<Q8MV::Residual>(q8.view(w,false), in, x);
+            } else {
+                gemv(w, in, h);
+                axpy(x, h, width);
+            }
+        };
+        const char* cache_mode = std::getenv("NANO_DECODER_CACHE_WRITE");
+        const bool verify_cache = cache_mode && std::strcmp(cache_mode, "verify") == 0;
+        const bool use_cache_writer = ((packed && !cache_mode) || verify_cache || (cache_mode && std::strcmp(cache_mode, "1") == 0)) &&
+            dim > 0 && dim <= 128 && dim % 2 == 0;
+        if (verify_cache && !use_cache_writer) throw std::runtime_error("unsupported cache writer verification shape");
+        std::size_t cache_writes = 0, cache_verified_values = 0;
         generated_out.clear();
         int token = first_token;
         int pos = initial_pos;
         for (int step = 0; step < max_steps; ++step) {
             { SessScope _sp(sess_prof.get(), SP_COPY);
-            check(cudaMemcpy(x, emb_f32 + static_cast<std::size_t>(token) * width,
-                             static_cast<std::size_t>(width) * sizeof(float),
-                             cudaMemcpyDeviceToDevice),
-                  "gather token embedding"); }
+            if (packed) {
+                q8_embedding_row<<<1,256>>>(emb_q8, token, x);
+                check(cudaGetLastError(), "gather CUDA Q8 token embedding");
+            } else {
+                check(cudaMemcpy(x, emb_f32 + static_cast<std::size_t>(token) * width,
+                                 static_cast<std::size_t>(width) * sizeof(float),
+                                 cudaMemcpyDeviceToDevice), "gather token embedding");
+            } }
             for (int layer = 0; layer < layers; ++layer) {
                 const LayerW& w = LW[layer];
                 if (!gemv_norm_qkv(*w.q, *w.k, *w.v, *w.sn, x, q)) {
@@ -2228,20 +2446,49 @@ public:
                                                            heads, dim, width, eps, pos); }
                     check(cudaGetLastError(), "launch decoder Q norm/RoPE");
                 }
-                { SessScope _sp(sess_prof.get(), SP_NORM);
-                qknorm_rope_seq_kernel<<<kv_heads, 128>>>(ktmp, cached_weights_f32(*w.kn), cos_dev,
-                                                          sin_dev, kv_heads, dim, kv_width, eps, pos); }
-                check(cudaGetLastError(), "launch decoder K norm/RoPE");
-                { SessScope _sp(sess_prof.get(), SP_COPY);
-                check(cudaMemcpy(selfK[layer].data<float>() + static_cast<std::size_t>(pos) * kv_width,
-                                 ktmp, static_cast<std::size_t>(kv_width) * sizeof(float),
-                                 cudaMemcpyDeviceToDevice),
-                      "append self K row"); }
-                { SessScope _sp(sess_prof.get(), SP_COPY);
-                check(cudaMemcpy(selfV[layer].data<float>() + static_cast<std::size_t>(pos) * kv_width,
-                                 vtmp, static_cast<std::size_t>(kv_width) * sizeof(float),
-                                 cudaMemcpyDeviceToDevice),
-                      "append self V row"); }
+                if (use_cache_writer) {
+                    SessScope _sp(sess_prof.get(), SP_COPY);
+                    const auto offset = static_cast<std::size_t>(pos) * kv_width;
+                    float* kd = selfK[layer].data<float>() + offset;
+                    float* vd = selfV[layer].data<float>() + offset;
+                    const float* kn = cached_weights_f32(*w.kn);
+                    decoder_cache_write<<<kv_heads, 128>>>(ktmp, vtmp, kd, vd, kn,
+                        cos_dev + static_cast<std::size_t>(pos) * (dim / 2),
+                        sin_dev + static_cast<std::size_t>(pos) * (dim / 2), dim, eps);
+                    check(cudaGetLastError(), "launch direct decoder K/V cache writer");
+                    ++cache_writes;
+                    if (verify_cache && step == 0) {
+                        qknorm_rope_seq_kernel<<<kv_heads, 128>>>(ktmp, kn, cos_dev, sin_dev,
+                                                              kv_heads, dim, kv_width, eps, pos);
+                        check(cudaGetLastError(), "launch reference decoder key normalization");
+                        std::vector<float> actual(kv_width), expected(kv_width);
+                        const auto bytes = actual.size() * sizeof(float);
+                        auto compare = [&](const float* got, const float* ref) {
+                            check(cudaMemcpy(actual.data(), got, bytes, cudaMemcpyDeviceToHost), "read fused cache row");
+                            check(cudaMemcpy(expected.data(), ref, bytes, cudaMemcpyDeviceToHost), "read reference cache row");
+                            if (std::memcmp(actual.data(), expected.data(), bytes) != 0)
+                                throw std::runtime_error("direct decoder cache write differs from reference");
+                            cache_verified_values += actual.size();
+                        };
+                        compare(kd, ktmp);
+                        compare(vd, vtmp);
+                    }
+                } else {
+                    { SessScope _sp(sess_prof.get(), SP_NORM);
+                    qknorm_rope_seq_kernel<<<kv_heads, 128>>>(ktmp, cached_weights_f32(*w.kn), cos_dev,
+                                                              sin_dev, kv_heads, dim, kv_width, eps, pos); }
+                    check(cudaGetLastError(), "launch decoder K norm/RoPE");
+                    { SessScope _sp(sess_prof.get(), SP_COPY);
+                    check(cudaMemcpy(selfK[layer].data<float>() + static_cast<std::size_t>(pos) * kv_width,
+                                     ktmp, static_cast<std::size_t>(kv_width) * sizeof(float),
+                                     cudaMemcpyDeviceToDevice),
+                          "append self K row"); }
+                    { SessScope _sp(sess_prof.get(), SP_COPY);
+                    check(cudaMemcpy(selfV[layer].data<float>() + static_cast<std::size_t>(pos) * kv_width,
+                                     vtmp, static_cast<std::size_t>(kv_width) * sizeof(float),
+                                     cudaMemcpyDeviceToDevice),
+                          "append self V row"); }
+                }
                 if (qfuse_self) {
                     attention_q(q, selfK[layer].data<float>(), selfV[layer].data<float>(), attn_out,
                                 kv_heads, kv_width, pos, self_kv[layer].k->rows,
@@ -2251,8 +2498,7 @@ public:
                     attention(q, selfK[layer].data<float>(), selfV[layer].data<float>(), attn_out,
                               kv_heads, kv_width, pos, self_kv[layer].k->rows);
                 }
-                gemv(*w.o, attn_out, h);
-                axpy(x, h, width);
+                residual(*w.o, attn_out);
                 gemv_norm(*w.cq, *w.cn, x, q);
                 const bool qfuse_cross = use_qfuse && use_attn_fp16kv && dim <= 128 &&
                     (cross_kv[layer].k->rows + 127) / 128 <= 16;
@@ -2271,18 +2517,21 @@ public:
                     attention(q, crossK[layer].data<float>(), crossV[layer].data<float>(), attn_out,
                               heads, cross_width, -1, cross_kv[layer].k->rows);
                 }
-                gemv(*w.co, attn_out, h);
-                axpy(x, h, width);
-                if (!gemv_norm_pair(*w.gate, *w.up, *w.fn, x, gate)) {
-                    gemv_norm(*w.gate, *w.fn, x, gate);
-                    gemv_norm(*w.up, *w.fn, x, up);
+                residual(*w.co, attn_out);
+                if (packed) {
+                    rms(x, h, *w.fn);
+                    SessScope _sp(sess_prof.get(), SP_GEMV);
+                    q8.mv<Q8MV::SwiGLU>(q8.view(*w.gate,false), h, gate, q8.view(*w.up,false));
+                } else {
+                    if (!gemv_norm_pair(*w.gate, *w.up, *w.fn, x, gate)) {
+                        gemv_norm(*w.gate, *w.fn, x, gate);
+                        gemv_norm(*w.up, *w.fn, x, up);
+                    }
+                    SessScope _sp(sess_prof.get(), SP_ELEM);
+                    silu_mul_kernel<<<(gate_cols + 255) / 256, 256>>>(gate, up, gate_cols);
+                    check(cudaGetLastError(), "launch decoder SiLU");
                 }
-                { SessScope _sp(sess_prof.get(), SP_ELEM);
-                silu_mul_kernel<<<(gate_cols + 255) / 256, 256>>>(gate, up,
-                                                                    static_cast<std::size_t>(gate_cols)); }
-                check(cudaGetLastError(), "launch decoder SiLU");
-                gemv(*w.down, gate, h);
-                axpy(x, h, width);
+                residual(*w.down, gate);
             }
             rms(x, h, final_norm);
             gemv(embedding, h, logits);
@@ -2297,6 +2546,10 @@ public:
             token = next_token;
             ++pos;
         }
+        if (use_cache_writer) {
+            std::fprintf(stderr, "CUDA decoder cache writes=%zu verified_fp32=%zu\n",
+                         cache_writes, cache_verified_values);
+        }
         sess_prof->print(static_cast<int>(generated_out.size()) + 1);
         check(cudaDeviceSynchronize(), "synchronize decoder session");
         return true;
@@ -2308,7 +2561,7 @@ public:
                       const Tensor& up_w, const Tensor& gate_bias, const Tensor& up_bias,
                       const Tensor& down_w, const Tensor& down_b, Matrix& output) {
         const std::lock_guard<std::mutex> lock(mutex);
-        if (device < 0 || input.rows <= 0 || gate_w.shape.size() != 2 || up_w.shape.size() != 2 ||
+        if (gate_w.packed() || device < 0 || input.rows <= 0 || gate_w.shape.size() != 2 || up_w.shape.size() != 2 ||
             down_w.shape.size() != 2) {
             return false;
         }
@@ -2343,8 +2596,6 @@ public:
         rms_norm_rows<<<rows, 128>>>(device_input, device_normed, norm_weights, width,
                                      2.44140625e-10f);
         check(cudaGetLastError(), "launch CUDA RMSNorm");
-        const float alpha = 1.0f;
-        const float beta = 0.0f;
         sgemm_tn(fused_cols, rows, width, fused.w.data<float>(), width, device_normed, width, device_gateup, fused_cols, "cuBLAS fused gate/up product", fused.wt.size() ? fused.wt.data<float>() : nullptr);
         {
             const std::size_t total = static_cast<std::size_t>(rows) * fused_cols;
@@ -2561,8 +2812,6 @@ public:
         rms_norm_rows<<<rows, 128>>>(device_input, device_normed, norm_weights, width,
                                      2.44140625e-10f);
         check(cudaGetLastError(), "launch CUDA convolution RMSNorm");
-        const float alpha = 1.0f;
-        const float beta = 0.0f;
         gemm_tn_tensor(2 * width, rows, width, pw1_w, device_normed, width, device_gates, 2 * width, "cuBLAS pointwise1 product");
         {
             const std::size_t total = static_cast<std::size_t>(rows) * 2 * width;
@@ -2616,15 +2865,86 @@ public:
         return true;
     }
 
+#ifdef NANO_CUDA_FP32GEMM
+    bool q8_boundary(const Model& model, int frames, Matrix& logits, Matrix& mel_on_miss) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        if (!enc_valid || frames < 2 || frames > 3500 || enc_cols != 768 ||
+            enc_rows != (frames+7)/8 || !model.get("encoder.pre_encode.out.weight").packed() ||
+            logmel_mel.size() < size_t(frames)*128*sizeof(float)) return false;
+        check(cudaSetDevice(device),"select CUDA device for boundary head");
+        // The frontend's largest buffer is idle throughout the encoder.
+        // Reserve disjoint spans for the skip state, normalized rows, GEMM
+        // output, five-tap patches, and reduction state. No new allocations.
+        const size_t count = size_t(frames)*256;
+        if (pf_a.size() < 8*count*sizeof(float)+(frames+2)*sizeof(double)+sizeof(int)) return false;
+        auto* state = pf_a.data<float>();
+        auto* norm = state+count;
+        auto* hidden = norm+count;
+        auto* patches = hidden+count;
+        auto* stats = reinterpret_cast<double*>(patches+5*count);
+        auto* invalid = reinterpret_cast<int*>(stats+frames+2);
+        check(cudaMemsetAsync(invalid,0,sizeof(int)), "clear boundary guard");
+        auto tensor = [&](const std::string& name) -> const Tensor& {
+            return model.get("aux_ctc.boundary_head."+name);
+        };
+        auto w = [&](const std::string& name) { return cached_weights_f32(tensor(name)); };
+        gemm_tn_tensor(256,enc_rows,768,tensor("enc_proj.weight"),enc_x.data<float>(),768,norm,256,
+                       "boundary encoder projection");
+        boundary_patches5<<<dim3(3,frames),256>>>(logmel_mel.data<float>(),patches,frames,128,1);
+        gemm_tn_tensor(256,frames,640,tensor("mel_proj.weight"),patches,640,state,256,"boundary mel projection");
+        boundary_merge<<<frames,256>>>(state,norm,w("mel_proj.bias"),w("enc_proj.bias"),w("sub"));
+        for (int i = 0; i < 4; ++i) {
+            const std::string prefix = "blocks."+std::to_string(i)+".";
+            boundary_partial<false><<<frames,256>>>(state,stats);
+            boundary_finish<false><<<1,256>>>(stats,frames);
+            boundary_partial<true><<<frames,256>>>(state,stats);
+            boundary_finish<true><<<1,256>>>(stats,frames);
+            boundary_affine<<<frames,256>>>(state,norm,stats,w(prefix+"norm.weight"),w(prefix+"norm.bias"));
+            boundary_patches5<<<dim3(5,frames),256>>>(norm,patches,frames,256,1<<i);
+            gemm_tn_tensor(256,frames,1280,tensor(prefix+"conv.weight"),patches,1280,hidden,256,
+                           "boundary dilated convolution");
+            boundary_gelu_checked<<<frames,256>>>(hidden,w(prefix+"conv.bias"),invalid);
+            gemm_tn_tensor(256,frames,256,tensor(prefix+"pw.weight"),hidden,256,norm,256,
+                           "boundary pointwise convolution");
+            boundary_residual<<<frames,256>>>(state,norm,w(prefix+"pw.bias"));
+        }
+        boundary_scores<<<(frames+3)/4,128>>>(state,norm,w("out.weight"),w("out.bias"),frames,invalid);
+        check(cudaGetLastError(),"launch CUDA boundary head");
+        int fallback = 0;
+        check(cudaMemcpy(&fallback,invalid,sizeof(int),cudaMemcpyDeviceToHost),"read boundary guard");
+        if (fallback) {
+            // The guarded host head needs the original mel features only
+            // when the checked GELU or the final score rejects a value.
+            ++resident_misses;
+            mel_on_miss = Matrix(frames,128);
+            copy_d2h(mel_on_miss.data.data(),logmel_mel.data<float>(),size_t(frames)*128*sizeof(float));
+            return true;
+        }
+        logits = Matrix(frames,2);
+        copy_d2h(logits.data.data(),norm,size_t(frames)*2*sizeof(float));
+        ++resident_heads;
+        return true;
+    }
+#endif
+
     bool enc_snapshot(Matrix& output) { return enc_store(output); }
 
-    bool enc_final_norm(Matrix& output, const Tensor& norm_w) {
+    bool enc_final_norm(Matrix& output, const Tensor& norm_w, uint64_t* ticket) {
         const std::lock_guard<std::mutex> lock(mutex);
         if (device < 0 || !enc_valid || norm_w.data.size() != static_cast<std::size_t>(enc_cols)) return false;
         int current_device = -1;
         check(cudaGetDevice(&current_device), "read current CUDA device");
         if (current_device != device) {
             check(cudaSetDevice(device), "select CUDA device for resident final norm");
+        }
+        pending_ticket = 0;
+        if (ticket) {
+            if (enc_cols != 768) throw std::runtime_error("Invalid CUDA Q8 encoder handoff");
+            final_rows = q8.normalized(enc_x.data<float>(), cached_weights_f32(norm_w), enc_rows, 2);
+            final_frames = enc_rows;
+            *ticket = pending_ticket = ++ticket_counter;
+            output = Matrix();
+            return true;
         }
         const std::size_t bytes = static_cast<std::size_t>(enc_rows) * enc_cols * sizeof(float);
         ff_normed.reserve(bytes);
@@ -2659,6 +2979,12 @@ public:
         check(cudaGetDevice(&current_device), "read current CUDA device");
         if (current_device != device) {
             check(cudaSetDevice(device), "select CUDA device for resident feed-forward");
+        }
+        if (gate_w.packed()) {
+            q8.ffn(enc_x.data<float>(), rows, cached_weights_f32(norm_w), gate_w, up_w,
+                   cached_weights_f32(gate_bias), cached_weights_f32(up_bias), down_w,
+                   cached_weights_f32(down_b), residual_scale);
+            return true;
         }
         const int fused_cols = 2 * gate_cols;
         FusedFF& fused = fused_gate_up(gate_w, up_w, gate_bias, up_bias);
@@ -2761,25 +3087,36 @@ public:
         float* device_v = att_v.data<float>();
         float* device_scores = att_scores.data<float>();
         float* device_output = ff_output.data<float>();
-        rms_norm_rows<<<rows, 128>>>(enc_x.data<float>(), device_normed, norm_weights, width,
-                                     2.44140625e-10f);
-        check(cudaGetLastError(), "launch CUDA resident attention RMSNorm");
-        const float alpha = 1.0f;
-        const float beta = 0.0f;
-        float* qkv_out[3] = {device_q, device_k, device_v};
-        for (int i = 0; i < 3; ++i) {
-            gemm_tn_tensor(width, rows, width, i == 0 ? qw : (i == 1 ? kw : vw), device_normed, width, qkv_out[i], width, "cuBLAS QKV product");
+        const float alpha = 1.0f, beta = 0.0f;
+        if (qw.packed()) {
+            const auto normed = q8.normalized(enc_x.data<float>(), norm_weights, rows);
+            q8.project<Q8Op::QKV>(normed, rows, {q8.view(qw,true),nullptr,device_q},
+                {q8.view(kw,true),nullptr,device_k}, {q8.view(vw,true),nullptr,device_v});
+        } else {
+            rms_norm_rows<<<rows, 128>>>(enc_x.data<float>(), device_normed, norm_weights, width,
+                                         2.44140625e-10f);
+            check(cudaGetLastError(), "launch CUDA resident attention RMSNorm");
+            float* qkv_out[3] = {device_q, device_k, device_v};
+            for (int i = 0; i < 3; ++i)
+                gemm_tn_tensor(width, rows, width, i == 0 ? qw : (i == 1 ? kw : vw), device_normed,
+                               width, qkv_out[i], width, "cuBLAS QKV product");
         }
         upload_rotary(cos_m, true);
         upload_rotary(sin_m, false);
-        qknorm_rope_rows<<<rows * heads, 128>>>(device_q, qn_weights, att_cos.data<float>(),
-                                                att_sin.data<float>(), heads, head_dim, width,
-                                                2.44140625e-10f);
-        check(cudaGetLastError(), "launch CUDA Q norm and RoPE");
-        qknorm_rope_rows<<<rows * heads, 128>>>(device_k, kn_weights, att_cos.data<float>(),
-                                                att_sin.data<float>(), heads, head_dim, width,
-                                                2.44140625e-10f);
-        check(cudaGetLastError(), "launch CUDA K norm and RoPE");
+        if (qw.packed()) {
+            q8_qk96<<<dim3(rows*2,2),128>>>(device_q,device_k,qn_weights,kn_weights,
+                                            att_cos.data<float>(),att_sin.data<float>());
+            check(cudaGetLastError(), "launch CUDA Q8 fused Q/K normalization and RoPE");
+        } else {
+            qknorm_rope_rows<<<rows * heads, 128>>>(device_q, qn_weights, att_cos.data<float>(),
+                                                    att_sin.data<float>(), heads, head_dim, width,
+                                                    2.44140625e-10f);
+            check(cudaGetLastError(), "launch CUDA Q norm and RoPE");
+            qknorm_rope_rows<<<rows * heads, 128>>>(device_k, kn_weights, att_cos.data<float>(),
+                                                    att_sin.data<float>(), heads, head_dim, width,
+                                                    2.44140625e-10f);
+            check(cudaGetLastError(), "launch CUDA K norm and RoPE");
+        }
         const float scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
         bool attn_done = false;
         if (use_lt && attn_lt_mode == 2 && rows <= 1536) {
@@ -2830,6 +3167,11 @@ public:
                                   device_output + h * head_dim, width),
                       "cuBLAS attention output");
             }
+        }
+        if (out_w.packed()) {
+            q8.project<Q8Op::Residual>(q8.quantize(device_output,rows,width,width), rows,
+                                        {q8.view(out_w,true),out_b_dev,enc_x.data<float>()});
+            return true;
         }
         float* final_out = att_q.data<float>();
         gemm_tn_tensor(width, rows, width, out_w, device_output, width, final_out, width, "cuBLAS attention out product");
@@ -2888,6 +3230,15 @@ public:
         const float* shift_weights = cached_weights_f32(bn_shift);
         const float* pw2_bias = cached_weights_f32(pw2_b);
         const std::size_t act_bytes = static_cast<std::size_t>(rows) * width * sizeof(float);
+        if (pw1_w.packed()) {
+            conv_gates.reserve(act_bytes);
+            const auto a = q8.normalized(enc_x.data<float>(), norm_weights, rows);
+            q8.project<Q8Op::GLU>(a, rows, {q8.view(pw1_w,true),pw1_bias,conv_gates.data<float>()});
+            const auto dw = q8.depthwise(conv_gates.data<float>(), rows, dw_weights, dw_bias,
+                                         mean_weights, var_weights, gain_weights, shift_weights);
+            q8.project<Q8Op::Residual>(dw, rows, {q8.view(pw2_w,true),pw2_bias,enc_x.data<float>()});
+            return true;
+        }
         ff_normed.reserve(act_bytes);
         conv_gates.reserve(act_bytes * 2);
         ff_output.reserve(act_bytes);
@@ -3097,6 +3448,11 @@ public:
     std::size_t pinned_cap = 0;
     bool use_pinned_copy = true;
     int attn_lt_mode = 1;
+    Q8Engine q8;
+    Q8Decoder q8_decoder;
+    Q8Rows final_rows{};
+    int final_frames = 0;
+    uint64_t ticket_counter = 0, pending_ticket = 0;
     std::unordered_map<const Tensor*, I8Weight> weights_i8;
     std::unordered_map<const Tensor*, I8Weight> weights_i8f;
     bool use_i8gemv = false;
@@ -3149,6 +3505,9 @@ public:
     std::size_t gemm_calls = 0;
     std::size_t matvec_calls = 0;
     std::size_t fallback_calls = 0;
+    std::size_t resident_heads = 0, resident_misses = 0;
+    std::size_t boundary_patch_calls = 0, boundary_input_bytes = 0;
+    std::size_t boundary_chains = 0, boundary_fallbacks = 0, boundary_chain_bytes = 0;
 };
 
 std::unique_ptr<Backend> backend;
@@ -3161,6 +3520,41 @@ void configure_cuda() {
     }
     backend = std::make_unique<Backend>();
 }
+
+#ifdef NANO_CUDA_FP32GEMM
+bool cuda_q8_boundary(const Model& model, int frames, Matrix& logits, Matrix& mel_on_miss) {
+    return backend && backend->q8_boundary(model, frames, logits, mel_on_miss);
+}
+
+bool cuda_boundary_conv5(const Matrix& input, const Tensor& weight, const Tensor& bias,
+                         int dilation, Matrix& output, const Tensor* pw, const Tensor* pw_bias,
+                         Matrix* verify_hidden) {
+    // Match Nano mel_proj and blocks.{0,1,2,3}.conv only. One-row requests
+    // must remain GEMV; CPU, non-resident weights and unknown shapes fall back.
+    if (!backend || !weight.resident || !bias.resident || &input == &output ||
+        input.rows < 2 || input.rows > 3500 || (input.cols != 128 && input.cols != 256) ||
+        input.data.size() != std::size_t(input.rows) * input.cols ||
+        (input.cols == 128 && dilation != 1) ||
+        (dilation != 1 && dilation != 2 && dilation != 4 && dilation != 8) ||
+        weight.shape.size() != 3 || weight.shape[0] != 256 || weight.shape[1] != input.cols ||
+        weight.shape[2] != 5 || weight.data.size() != 256u * input.cols * 5 ||
+        bias.shape.size() != 1 || bias.shape[0] != 256 || bias.data.size() != 256)
+        return false;
+    if (pw || pw_bias || verify_hidden) {
+        if (!pw || !pw_bias || input.cols != 256 || !pw->resident || !pw_bias->resident ||
+            verify_hidden == &input || verify_hidden == &output || pw->shape.size() != 3 ||
+            pw->shape[0] != 256 || pw->shape[1] != 256 || pw->shape[2] != 1 ||
+            pw->data.size() != 256u * 256 || pw_bias->shape.size() != 1 ||
+            pw_bias->shape[0] != 256 || pw_bias->data.size() != 256)
+            return false;
+    }
+    Matrix result(input.rows, 256);
+    if (!backend->linear(input, weight, &bias, result, dilation, pw, pw_bias, verify_hidden))
+        return false;
+    output = std::move(result);
+    return true;
+}
+#endif
 
 bool cuda_linear(const Matrix& input, const Tensor& weight, const Tensor* bias, Matrix& output) {
     // The caller only dispatches process-lifetime checkpoint weights into this cache.
@@ -3206,6 +3600,17 @@ bool cuda_logmel_frontend_resident(const float* pcm, std::size_t pcm_n,
     return backend && backend->logmel_frontend_resident(
         pcm, pcm_n, window, filter, conv0_w, conv0_b, sd1_w, sd1_b, proj3_w, proj3_b,
         sd2_w, sd2_b, proj6_w, proj6_b, out_w, out_b, mel_out, feature_s);
+}
+
+void cuda_upload_q8(const int8_t* bytes, size_t size, size_t offset, size_t total, size_t matrices) {
+    if (!backend) throw std::runtime_error("CUDA Q8 upload requires a CUDA backend");
+    backend->upload_q8(bytes, size, offset, total, matrices);
+}
+
+void cuda_decode_q8(const Model& model, const Matrix& encoder, const std::vector<int>& prompt,
+                    int limit, int eos, std::vector<int>& generated, uint64_t ticket) {
+    if (!backend) throw std::runtime_error("CUDA Q8 model requires a CUDA backend");
+    backend->decode_q8(model, encoder, prompt, limit, eos, generated, ticket);
 }
 
 bool cuda_decode_continue(const Model& model, const std::vector<DevKvRef>& self_kv,
@@ -3256,8 +3661,8 @@ bool cuda_enc_snapshot(Matrix& output) {
     return backend && backend->enc_snapshot(output);
 }
 
-bool cuda_enc_final_norm(Matrix& output, const Tensor& norm_w) {
-    return backend && backend->enc_final_norm(output, norm_w);
+bool cuda_enc_final_norm(Matrix& output, const Tensor& norm_w, uint64_t* ticket) {
+    return backend && backend->enc_final_norm(output, norm_w, ticket);
 }
 
 } // namespace nano

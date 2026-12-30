@@ -1,4 +1,10 @@
 #include "nano.hpp"
+#ifdef NANO_CPU_GROUPED_Q8
+#include "grouped_q8.hpp"
+#include <cmath>
+#include <cstdio>
+#include <string_view>
+#endif
 #include "schema.hpp"
 #include <nlohmann/json.hpp>
 #include <cblas.h>
@@ -10,6 +16,8 @@
 #include <unordered_map>
 #include <bit>
 #include <cstdint>
+#include <cstring>
+#include <string_view>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -36,7 +44,96 @@ static json read_json(const fs::path& path) {
     if (!f) throw std::runtime_error("Cannot open " + path.string());
     return json::parse(f);
 }
-Model::Model(const std::string& directory) {
+#ifdef NANO_CUDA
+// Pack order is the expanded model schema, with each scale plane directly
+// after its codes. Validate physical layout independently of the packer.
+static void load_cuda_pack(std::ifstream& f, const json& header, uint64_t payload,
+                           std::unordered_map<std::string, Tensor>& weights) {
+    if (header.at("__metadata__").at("format") != "nano.cuda.q8_0.v1")
+        throw std::runtime_error("Unsupported CUDA Q8 pack format");
+    uint64_t offset = 0;
+    size_t fields = 1;
+    // Keep each matrix and its scales together. The tied embedding is
+    // the largest matrix. A single reusable 17 MiB window fits it exactly.
+    constexpr size_t pack_bytes = 441712640u / 32 * 34;
+    constexpr size_t window = 16384u * 1024 / 32 * 34;
+    if (payload < pack_bytes) throw std::runtime_error("Truncated CUDA Q8 pack");
+    auto staging = std::make_unique_for_overwrite<int8_t[]>(window);
+    size_t used = 0, sent = 0, matrices = 0;
+    auto flush = [&](size_t commit) {
+        cuda_upload_q8(staging.get(), used-sent, sent, pack_bytes, commit);
+        sent = used;
+    };
+    const char* host = std::getenv("NANO_CUDA_Q8_HOST_PROMPT");
+    const bool host_prompt = host && std::string_view(host) == "1";
+    auto read = [&](const std::string& name, const char* dtype, const std::vector<int>& dims,
+                    void* dst, size_t bytes) {
+        const auto& field = header.at(name);
+        if (field.at("dtype") != dtype || field.at("shape") != dims ||
+            field.at("data_offsets") != json::array({offset, offset + bytes}) ||
+            bytes > payload - offset)
+            throw std::runtime_error("Invalid CUDA Q8 field " + name);
+        read_exact(f, dst, bytes);
+        offset += bytes;
+        ++fields;
+    };
+    std::istringstream schema(tensor_contract);
+    for (std::string line; std::getline(schema, line);) {
+        const auto family = json::parse(line);
+        if (family.at("dtype") == "I64") continue;
+        auto shape = family.at("shape").get<std::vector<int>>();
+        const size_t count = std::accumulate(shape.begin(), shape.end(), size_t{1}, std::multiplies<>{});
+        for (int i = 0; i < family.at("copies").get<int>(); ++i) {
+            auto name = family.at("name").get<std::string>();
+            if (auto pos = name.find("{i}"); pos != name.npos) name.replace(pos, 3, std::to_string(i));
+            auto& w = weights[name];
+            w.resident = true;
+            w.shape = shape;
+            const bool matrix = shape.size() >= 2 && shape[1] >= 768 &&
+                (name.starts_with("encoder.layers.") || name.starts_with("transf_decoder.") ||
+                 name == "encoder.pre_encode.out.weight");
+            if (!matrix) {
+                w.data.resize(count);
+                read(name, "F32", shape, w.data.data(), count * sizeof(float));
+                continue;
+            }
+            const int n = shape[0], k = shape[1];
+            if (n % 64 || k % 32 || count != size_t(n) * k)
+                throw std::runtime_error("Unsupported CUDA Q8 dimensions for " + name);
+            w.column_tiles = name.starts_with("encoder.") || name.ends_with(".encoder_bridge.weight") ||
+                name.ends_with(".cross_attention.k_proj.weight") || name.ends_with(".cross_attention.v_proj.weight");
+            const size_t bytes = count / 32 * 34;
+            if (bytes > window || bytes > pack_bytes-used)
+                throw std::runtime_error("CUDA Q8 weight size mismatch");
+            if (used-sent + bytes > window) flush(0);
+            w.q8_offset = used;
+            w.q8_elements = count;
+            int8_t* dst = staging.get() + (used-sent);
+            used += bytes;
+            ++matrices;
+            const std::vector<int> codes = w.column_tiles ? std::vector<int>{k/4, n, 4} : std::vector<int>{n, k};
+            const std::vector<int> scales = w.column_tiles ? std::vector<int>{k/32, n} : std::vector<int>{n, k/32};
+            read(name, "I8", codes, dst, count);
+            read(name + ".scale", "F16", scales, dst + count, count / 32 * 2);
+            if (host_prompt && name.ends_with(".embedding.token_embedding.weight")) {
+                // Only the diagnostic host-prompt path needs this CPU view.
+                w.data.resize(count);
+                for (size_t j = 0; j < count; j += 32) {
+                    uint16_t bits;
+                    std::memcpy(&bits, dst + count + (j/32)*2, 2);
+                    const float d = std::bit_cast<_Float16>(bits);
+                    for (int k0 = 0; k0 < 32; ++k0) w.data[j+k0] = d * dst[j+k0];
+                }
+            }
+        }
+    }
+    if (fields != header.size() || offset != payload || used != pack_bytes || matrices != 335)
+        throw std::runtime_error("Unexpected CUDA Q8 fields or trailing payload");
+    flush(matrices);
+}
+#endif
+
+Model::Model(const std::string& directory, const std::string& cuda_pack) {
     static_assert(std::endian::native == std::endian::little, "Safetensors reader requires little endian");
     const fs::path dir(directory);
     auto cfg = read_json(dir / "config.json");
@@ -45,7 +142,7 @@ Model::Model(const std::string& directory) {
         if (cfg.at(key) != expected_cfg.at(key)) throw std::runtime_error(std::string("Unsupported Nano config: ") + key);
     if (read_json(dir / "processor_config.json") != json::parse(processor_contract))
         throw std::runtime_error("Unsupported Nano processor configuration");
-    const auto path = dir / "model.safetensors";
+    const auto path = cuda_pack.empty() ? dir / "model.safetensors" : fs::path(cuda_pack);
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("Cannot open " + path.string());
     const auto size = fs::file_size(path);
@@ -55,8 +152,16 @@ Model::Model(const std::string& directory) {
     std::string raw(length, ' ');
     read_exact(f, raw.data(), raw.size());
     json header = json::parse(raw);
-    header.erase("__metadata__");
     const uint64_t payload = size - 8 - length;
+    if (!cuda_pack.empty()) {
+#ifdef NANO_CUDA
+        load_cuda_pack(f, header, payload, weights);
+        return;
+#else
+        throw std::runtime_error("CUDA Q8 pack requires a CUDA build");
+#endif
+    }
+    header.erase("__metadata__");
     struct Entry { uint64_t start, end; std::string name, type; std::vector<int> shape; };
     std::vector<Entry> entries;
     std::istringstream schema(tensor_contract);
@@ -128,6 +233,12 @@ std::shared_ptr<const Q8Weights> quantized(const Tensor& w) {
     const int groups = (q->cols + 63) / 64;
     q->data.resize(w.data.size());
     q->scales.assign(static_cast<std::size_t>(q->rows) * groups, 1.0f);
+    // The first decoder step packs tens of millions of weights. Rows write
+    // disjoint spans; keep each group's scale search and MSE order intact.
+    // Publish the shared entry only after the implicit loop barrier.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(openblas_get_num_threads()) if (w.data.size() >= 262144)
+#endif
     for (int r = 0; r < q->rows; ++r) {
         const float* row = w.data.data() + static_cast<std::size_t>(r) * q->cols;
         int8_t* out = q->data.data() + static_cast<std::size_t>(r) * q->cols;
@@ -382,14 +493,122 @@ void panel_gemm(const PanelWeights& p, const float* x, float* y, int M, int N, i
 }  // namespace
 #endif
 
+#ifdef NANO_CPU_GROUPED_Q8
+namespace {
+// Transcribe 2 Nano: a decoder row is 1024 wide = 16 complete groups.
+// QKV rows are [1024,512,512], gate/up are [3072,3072]. Do not repack
+// weights or combine any reductions: only the launch and input are shared.
+constexpr int nano_width = 1024, nano_groups = nano_width / 64;
+struct PackedSegment {
+    const Q8Weights* weight;
+    float* output;
+};
+
+// GCC 16 contracted the fixed-size loop but not the original dynamic
+// q8_matvec loop. Preserve the two rounded products and separate add;
+// one ULP is enough to fail intermediate equality on nonunit scales.
+__attribute__((target("avx2,no-fma")))
+void grouped_nano_gemv(const float* x, const std::array<PackedSegment, 3>& segments, bool qkv) {
+    alignas(32) std::array<int8_t, nano_width> aq;
+    std::array<float, nano_groups> sa;
+    for (int g = 0; g < nano_groups; ++g) {
+        const int begin = 64 * g;
+        float maxabs = 0.0f;
+        for (int k = begin; k < begin + 64; ++k) maxabs = std::max(maxabs, std::fabs(x[k]));
+        sa[g] = maxabs > 0.0f ? maxabs / 127.0f : 1.0f;
+        const float inverse = 1.0f / sa[g];
+        for (int k = begin; k < begin + 64; ++k) {
+            // Ties away from zero, as in q8_matvec. AVX round-to-even differs.
+            const long v = std::lround(x[k] * inverse);
+            aq[k] = static_cast<int8_t>(std::clamp(v, -127L, 127L));
+        }
+    }
+
+    const int rows = qkv ? 2048 : 6144;
+    const __m256i one = _mm256_set1_epi16(1);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(openblas_get_num_threads())
+#endif
+    for (int i = 0; i < rows; ++i) {
+        const int segment = qkv ? (i < 1024 ? 0 : (i < 1536 ? 1 : 2)) : int(i >= 3072);
+        const int r = i - (qkv ? (segment ? 512 * (segment + 1) : 0) : 3072 * segment);
+        const auto& q = *segments[segment].weight;
+        const auto* row = q.data.data() + std::size_t(r) * nano_width;
+        const auto* scales = q.scales.data() + std::size_t(r) * nano_groups;
+        float dot = 0.0f;
+        for (int g = 0; g < nano_groups; ++g) {
+            __m256i acc = _mm256_setzero_si256();
+            for (int part = 0; part < 2; ++part) {
+                const int k = 64 * g + 32 * part;
+                const auto a = _mm256_load_si256(reinterpret_cast<const __m256i*>(aq.data() + k));
+                const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + k));
+                // Two signed products are bounded by 2 * 127^2 = 32,258.
+                const auto pairs = _mm256_maddubs_epi16(_mm256_abs_epi8(a), _mm256_sign_epi8(w, a));
+                acc = _mm256_add_epi32(acc, _mm256_madd_epi16(pairs, one));
+            }
+            __m128i sums = _mm_add_epi32(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+            sums = _mm_add_epi32(sums, _mm_shuffle_epi32(sums, _MM_SHUFFLE(1, 0, 3, 2)));
+            const int32_t partial = _mm_cvtsi128_si32(
+                _mm_add_epi32(sums, _mm_shuffle_epi32(sums, _MM_SHUFFLE(2, 3, 0, 1))));
+            dot += static_cast<float>(partial) * sa[g] * scales[g];
+        }
+        segments[segment].output[r] = dot;
+    }
+}
+} // namespace
+
+bool cpu_grouped_q8_enabled() {
+    static const bool enabled = [] {
+        const auto* value = std::getenv("NANO_CPU_GROUPED_Q8");
+        return value && std::string_view(value) == "1";
+    }();
+    return enabled && q8_supported();
+}
+
+bool cpu_grouped_q8(const Matrix& x, std::initializer_list<Q8Projection> outputs) {
+    if (!cpu_grouped_q8_enabled() || x.rows != 1 || x.cols != nano_width || x.data.size() != nano_width ||
+        (outputs.size() != 2 && outputs.size() != 3)) return false;
+
+    const bool qkv = outputs.size() == 3;
+    const auto* first = outputs.begin();
+    // Validate every operand before allocating outputs or entering the cache.
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        const auto& w = first[i].weight;
+        const int rows = qkv ? (i ? 512 : 1024) : 3072;
+        if (!w.resident || w.shape.size() != 2 || w.shape[0] != rows || w.shape[1] != nano_width ||
+            w.data.size() != std::size_t(rows) * nano_width || &first[i].output == &x) return false;
+        for (std::size_t j = 0; j < i; ++j) if (&first[j].output == &first[i].output) return false;
+    }
+    std::array<std::shared_ptr<const Q8Weights>, 3> pinned;
+    std::array<PackedSegment, 3> segments{};
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        pinned[i] = quantized(first[i].weight);
+        first[i].output = Matrix(1, pinned[i]->rows);
+        segments[i] = {pinned[i].get(), first[i].output.data.data()};
+    }
+    grouped_nano_gemv(x.data.data(), segments, qkv);
+    static thread_local bool reported[2]{};
+    if (!reported[qkv] && std::getenv("NANO_CPU_GROUPED_Q8_TRACE")) {
+        std::fprintf(stderr, "NANO_CPU_GROUPED_Q8 active %s K=1024\n", qkv ? "qkv" : "gate_up");
+        reported[qkv] = true;
+    }
+    return true;
+}
+#endif
+
 Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
+    size_t elements = w.data.size();
+#ifdef NANO_CUDA
+    if (w.packed()) elements = w.q8_elements;
+#endif
     if (w.shape.size() < 2 ||
-        w.data.size() != size_t(w.shape[0])*x.cols ||
+        elements != size_t(w.shape[0])*x.cols ||
         (bias && bias->data.size() != size_t(w.shape[0])))
         throw std::runtime_error("Invalid linear dimensions");
     Matrix y(x.rows, w.shape[0]);
 #ifdef NANO_CUDA
     if (w.resident && cuda_linear(x,w,bias,y)) return y;
+    if (w.packed()) throw std::runtime_error("CUDA Q8 linear dispatch failed");
 #endif
 #ifdef NANO_VULKAN
     if (w.resident && vulkan_linear(x,w,bias,y)) return y;
@@ -430,6 +649,9 @@ Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
 
 bool panel_gate_up_silu(const Matrix& x, const Tensor& wg, const Tensor& wu,
                         const Tensor& bg, const Tensor& bu, Matrix& y) {
+#ifdef NANO_CUDA
+    if (wg.packed() || wu.packed()) return false;
+#endif
 #ifdef NANO_PANEL
     static const bool panel_disabled = std::getenv("NANO_NO_PANEL") != nullptr || std::getenv("NANO_PANEL") == nullptr;
     if (panel_disabled || !q8_supported()) return false;

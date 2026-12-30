@@ -1,0 +1,49 @@
+{
+  "entry": 150,
+  "scope": "design and correctness, no throughput gate",
+  "fixture": "en_us-1852__row_000300",
+  "language": "en",
+  "mode": "verbatim",
+  "timing": "boundary",
+  "hardware": "NVIDIA GeForce GTX 1650 Ti SM75",
+  "binary_sha256": "f6ab334daa06b0fd184dd0cd27f7d9531e00d704994a5f2015a9506e4cd29cf4",
+  "source_gguf_sha256": "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037",
+  "pack_sha256": "0a39d7f4e14a09cceef2f210729dce565c4c9af5a35e02314d5f33f362ddd165",
+  "reference": "benchmarks/runs/native/cpu-pack-143.jsonl first sample",
+  "text_and_chunks_sha256": "8a17515259e40353160f3c18df5887abc6d454114a851ab59928dd6ffc94402b",
+  "exact_timestamp_records": 41,
+  "initial_host_prompt_dispatch": [
+    "CUDA decoder cache writes=260 verified_fp32=0",
+    "CUDA boundary chain calls=4 fallbacks=0 hidden_roundtrip=21037056",
+    "CUDA boundary patches calls=5 raw_h2d=11833344 avoided_h2d=47333376",
+    "CUDA linear device=\"NVIDIA GeForce GTX 1650 Ti\" sm=75 gemm=55 matvec=1 cpu_fallback=1 tensors=0 fp16_weight_bytes=0",
+    "CUDA Q8_0 matrices=335 weight_bytes=469319680 tile_launches=202 gemv_launches=1662"
+  ],
+  "final_direct_dispatch": [
+    "CUDA boundary chain calls=4 fallbacks=0 hidden_roundtrip=21037056",
+    "CUDA boundary patches calls=5 raw_h2d=11833344 avoided_h2d=47333376",
+    "CUDA linear device=\"NVIDIA GeForce GTX 1650 Ti\" sm=75 gemm=10 matvec=0 cpu_fallback=1 tensors=0 fp16_weight_bytes=0",
+    "CUDA Q8 decoder captures=2 replays=73 token_reads=17 handoffs=1 arena_bytes=23447816",
+    "CUDA Q8_0 matrices=335 weight_bytes=469319680 tile_launches=198 gemv_submissions=49"
+  ],
+  "tile_variants": 6,
+  "tile_resources": "REG:64 STACK:0 SHARED:6656 LOCAL:0 CONSTANT[0]:532 TEXTURE:0 SURFACE:0 SAMPLER:0",
+  "checks": [
+    "pack matched 335 matrices, 441712640 codes and 13803520 scales",
+    "graph=1 captures=2 replays=162 token_reads=37 handoffs=4",
+    "graph=0 captures=0 replays=0 token_reads=37 handoffs=4",
+    "graph and eager decoding matched both capped prefixes, pinned text and 41 word timestamps",
+    "shape stress passed, including the 512-position context and graph reuse after shape changes"
+  ],
+  "memcheck": {
+    "filter": "kns=q8_",
+    "launch_count_limit": 20,
+    "summary": "========= ERROR SUMMARY: 0 errors"
+  },
+  "mode_checks": [
+    "CTC ok 41",
+    "forced boundary ok 41",
+    "decoded boundary ok 41",
+    "truncated pack rejected"
+  ]
+}

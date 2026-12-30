@@ -1,0 +1,183 @@
+{"trial": "cpu-config", "event": "start", "label": "cpu-config", "stage": "build", "cmd": ["nice", "-n", "12", "cmake", "-S", "native/nano", "-B", "build/entry-144-session/cpu", "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja", "-DCMAKE_BUILD_TYPE=Release", "-DNANO_Q8=ON", "-DNANO_PANEL_GEMM=ON", "-DNANO_CPU_GROUPED_Q8=ON", "-DNANO_CUDA=OFF", "-DNANO_VULKAN=OFF"], "start_C": 51.0, "free_B": 2789736448, "mem_B": 6276911104, "throttle": 50055, "limit_s": 20}
+{"trial": "cpu-config", "event": "sample", "s": 0.002, "C": 51.0, "free_B": 2789732352, "mem_B": 6276378624}
+{"trial": "cpu-config", "event": "end", "reason": "", "elapsed_s": 0.407, "exit": 0, "peak_C": 82.0, "end_C": 61.0, "pauses": 0, "footprint_B": 406926, "throttle": 50055}
+{"trial": "cpu-check-build", "event": "start", "label": "cpu-check-build", "stage": "build", "cmd": ["nice", "-n", "12", "cmake", "--build", "build/entry-144-session/cpu", "--target", "nano_grouped_q8_test", "-j1"], "start_C": 51.0, "free_B": 2789228544, "mem_B": 6235996160, "throttle": 50055, "limit_s": 65}
+{"trial": "cpu-check-build", "event": "sample", "s": 0.001, "C": 51.0, "free_B": 2789224448, "mem_B": 6235996160}
+{"trial": "cpu-check-build", "event": "sample", "s": 0.407, "C": 89.0, "free_B": 2789224448, "mem_B": 6156021760}
+{"trial": "cpu-check-build", "event": "sample", "s": 1.062, "C": 97.0, "free_B": 2789175296, "mem_B": 6239535104}
+{"trial": "cpu-check-build", "event": "end", "reason": "no cooldown", "elapsed_s": 6.177, "exit": -9, "peak_C": 97.0, "end_C": 91.0, "pauses": 2, "footprint_B": 1066163, "throttle": 50228}
+{"trial": "cpu-check-link", "event": "start", "label": "cpu-check-link", "stage": "build", "cmd": ["nice", "-n", "12", "/usr/bin/c++", "-O3", "-DNDEBUG", "-fopenmp", "build/entry-144-session/cpu/CMakeFiles/nano_grouped_q8_test.dir./benchmarks/prototypes/cpu_grouped_q8_test.cpp.o", "build/entry-144-session/cpu/CMakeFiles/nano_grouped_q8_test.dir/model.cpp.o", "-o", "build/entry-144-session/cpu/nano_grouped_q8_test", "/usr/lib/libopenblas.so"], "start_C": 50.0, "free_B": 2788605952, "mem_B": 6276165632, "throttle": 50345, "limit_s": 15}
+{"trial": "cpu-check-link", "event": "sample", "s": 0.001, "C": 50.0, "free_B": 2788601856, "mem_B": 6276444160}
+{"trial": "cpu-check-link", "event": "end", "reason": "", "elapsed_s": 0.155, "exit": 0, "peak_C": 81.0, "end_C": 81.0, "pauses": 0, "footprint_B": 1316802, "throttle": 50345}
+{"trial": "cpu-check-off", "event": "start", "label": "cpu-check-off", "stage": "check-off", "cmd": ["nice", "-n", "12", "build/entry-144-session/cpu/nano_grouped_q8_test"], "start_C": 50.0, "free_B": 2788274176, "mem_B": 6267719680, "throttle": 50345, "limit_s": 12}
+{"trial": "cpu-check-off", "event": "sample", "s": 0.001, "C": 52.0, "free_B": 2788270080, "mem_B": 6267465728}
+{"trial": "cpu-check-off", "event": "end", "reason": "", "elapsed_s": 0.052, "exit": 0, "peak_C": 64.0, "end_C": 64.0, "pauses": 0, "footprint_B": 1317326, "throttle": 50345}
+{"trial": "cpu-check-off", "event": "stdout_stderr", "lines": ["PASS fallback only (runtime off or ISA absent)"]}
+{"trial": "cpu-check-on", "event": "start", "label": "cpu-check-on", "stage": "check-on", "cmd": ["nice", "-n", "12", "build/entry-144-session/cpu/nano_grouped_q8_test"], "start_C": 50.0, "free_B": 2788265984, "mem_B": 6251347968, "throttle": 50345, "limit_s": 12}
+{"trial": "cpu-check-on", "event": "sample", "s": 0.001, "C": 52.0, "free_B": 2788261888, "mem_B": 6251626496}
+{"trial": "cpu-check-on", "event": "sample", "s": 0.103, "C": 95.0, "free_B": 2788257792, "mem_B": 6211497984}
+{"trial": "cpu-check-on", "event": "sample", "s": 0.506, "C": 95.0, "free_B": 2788257792, "mem_B": 6214000640}
+{"trial": "cpu-check-on", "event": "end", "reason": "", "elapsed_s": 0.708, "exit": 1, "peak_C": 95.0, "end_C": 60.0, "pauses": 3, "footprint_B": 1318144, "throttle": 50345}
+{"trial": "cpu-check-on", "event": "stdout_stderr", "lines": ["NANO_CPU_GROUPED_Q8 active qkv K=1024", "NANO_CPU_GROUPED_Q8 active gate_up K=1024", "PASS zero outputs=8192 legacy_bits=exact scalar=8187_exact", "FAIL legacy bit equality failed"]}
+{"trial": "model-nofma", "event": "start", "label": "model-nofma", "stage": "compile", "cmd": ["nice", "-n", "12", "/usr/bin/c++", "-DNANO_CPU_GROUPED_Q8=1", "-DNANO_Q8=1", "-DNANO_PANEL=1", "-Inative/nano", "-Ibuild/entry-144-session/cpu", "-isystem", "/usr/include/openblas", "-O3", "-DNDEBUG", "-std=gnu++20", "-Wall", "-Wextra", "-Wpedantic", "-fopenmp", "-o", "build/entry-144-session/model-nofma.o", "-c", "native/nano/model.cpp"], "start_C": 49.0, "free_B": 2788241408, "mem_B": 6263877632, "throttle": 50348, "limit_s": 95}
+{"trial": "model-nofma", "event": "sample", "s": 0.001, "C": 51.0, "free_B": 2788237312, "mem_B": 6263877632}
+{"trial": "model-nofma", "event": "sample", "s": 0.407, "C": 80.0, "free_B": 2788237312, "mem_B": 6220759040}
+{"trial": "model-nofma", "event": "sample", "s": 0.813, "C": 79.0, "free_B": 2788237312, "mem_B": 6103896064}
+{"trial": "model-nofma", "event": "sample", "s": 1.219, "C": 70.0, "free_B": 2788237312, "mem_B": 6074740736}
+{"trial": "model-nofma", "event": "sample", "s": 1.625, "C": 73.0, "free_B": 2788237312, "mem_B": 6084665344}
+{"trial": "model-nofma", "event": "sample", "s": 2.03, "C": 72.0, "free_B": 2788237312, "mem_B": 6058577920}
+{"trial": "model-nofma", "event": "sample", "s": 2.436, "C": 74.0, "free_B": 2788233216, "mem_B": 6013661184}
+{"trial": "model-nofma", "event": "sample", "s": 2.842, "C": 72.0, "free_B": 2788233216, "mem_B": 6026203136}
+{"trial": "model-nofma", "event": "sample", "s": 3.249, "C": 70.0, "free_B": 2788233216, "mem_B": 6009749504}
+{"trial": "model-nofma", "event": "sample", "s": 3.655, "C": 70.0, "free_B": 2788233216, "mem_B": 5996101632}
+{"trial": "model-nofma", "event": "sample", "s": 4.061, "C": 73.0, "free_B": 2788225024, "mem_B": 5983531008}
+{"trial": "model-nofma", "event": "sample", "s": 4.467, "C": 73.0, "free_B": 2788229120, "mem_B": 5976842240}
+{"trial": "model-nofma", "event": "sample", "s": 4.873, "C": 74.0, "free_B": 2788233216, "mem_B": 5968470016}
+{"trial": "model-nofma", "event": "sample", "s": 5.279, "C": 72.0, "free_B": 2788233216, "mem_B": 5962878976}
+{"trial": "model-nofma", "event": "sample", "s": 5.684, "C": 71.0, "free_B": 2788237312, "mem_B": 5946380288}
+{"trial": "model-nofma", "event": "sample", "s": 6.089, "C": 73.0, "free_B": 2788233216, "mem_B": 5933121536}
+{"trial": "model-nofma", "event": "sample", "s": 6.494, "C": 73.0, "free_B": 2788229120, "mem_B": 5926612992}
+{"trial": "model-nofma", "event": "sample", "s": 6.898, "C": 74.0, "free_B": 2788229120, "mem_B": 5914546176}
+{"trial": "model-nofma", "event": "sample", "s": 7.302, "C": 72.0, "free_B": 2788229120, "mem_B": 5902213120}
+{"trial": "model-nofma", "event": "sample", "s": 7.707, "C": 71.0, "free_B": 2788229120, "mem_B": 5889380352}
+{"trial": "model-nofma", "event": "sample", "s": 8.111, "C": 69.0, "free_B": 2788229120, "mem_B": 5876563968}
+{"trial": "model-nofma", "event": "sample", "s": 8.516, "C": 68.0, "free_B": 2788229120, "mem_B": 5875814400}
+{"trial": "model-nofma", "event": "sample", "s": 8.922, "C": 74.0, "free_B": 2788229120, "mem_B": 5875036160}
+{"trial": "model-nofma", "event": "sample", "s": 9.329, "C": 74.0, "free_B": 2788229120, "mem_B": 5860495360}
+{"trial": "model-nofma", "event": "sample", "s": 9.734, "C": 72.0, "free_B": 2788233216, "mem_B": 5856014336}
+{"trial": "model-nofma", "event": "sample", "s": 10.141, "C": 72.0, "free_B": 2788233216, "mem_B": 5854216192}
+{"trial": "model-nofma", "event": "sample", "s": 10.547, "C": 72.0, "free_B": 2788233216, "mem_B": 5850931200}
+{"trial": "model-nofma", "event": "sample", "s": 10.953, "C": 73.0, "free_B": 2788229120, "mem_B": 5849718784}
+{"trial": "model-nofma", "event": "sample", "s": 11.36, "C": 74.0, "free_B": 2788229120, "mem_B": 5847924736}
+{"trial": "model-nofma", "event": "sample", "s": 11.766, "C": 74.0, "free_B": 2788229120, "mem_B": 5840990208}
+{"trial": "model-nofma", "event": "sample", "s": 12.173, "C": 73.0, "free_B": 2788229120, "mem_B": 5833486336}
+{"trial": "model-nofma", "event": "sample", "s": 12.578, "C": 72.0, "free_B": 2788229120, "mem_B": 5835100160}
+{"trial": "model-nofma", "event": "sample", "s": 12.984, "C": 75.0, "free_B": 2788229120, "mem_B": 5832744960}
+{"trial": "model-nofma", "event": "sample", "s": 13.39, "C": 78.0, "free_B": 2788204544, "mem_B": 5830549504}
+{"trial": "model-nofma", "event": "sample", "s": 13.796, "C": 76.0, "free_B": 2788188160, "mem_B": 5828464640}
+{"trial": "model-nofma", "event": "sample", "s": 14.202, "C": 75.0, "free_B": 2788147200, "mem_B": 5828739072}
+{"trial": "model-nofma", "event": "sample", "s": 14.608, "C": 82.0, "free_B": 2788114432, "mem_B": 5829918720}
+{"trial": "model-nofma", "event": "sample", "s": 15.014, "C": 82.0, "free_B": 2788098048, "mem_B": 5829988352}
+{"trial": "model-nofma", "event": "sample", "s": 15.421, "C": 82.0, "free_B": 2788069376, "mem_B": 5827977216}
+{"trial": "model-nofma", "event": "sample", "s": 15.826, "C": 78.0, "free_B": 2788069376, "mem_B": 5823856640}
+{"trial": "model-nofma", "event": "sample", "s": 16.231, "C": 80.0, "free_B": 2788069376, "mem_B": 5819400192}
+{"trial": "model-nofma", "event": "sample", "s": 16.636, "C": 83.0, "free_B": 2788036608, "mem_B": 5815529472}
+{"trial": "model-nofma", "event": "sample", "s": 17.04, "C": 78.0, "free_B": 2787979264, "mem_B": 5815373824}
+{"trial": "model-nofma", "event": "sample", "s": 17.445, "C": 83.0, "free_B": 2787954688, "mem_B": 5807935488}
+{"trial": "model-nofma", "event": "sample", "s": 17.849, "C": 80.0, "free_B": 2787930112, "mem_B": 5809811456}
+{"trial": "model-nofma", "event": "sample", "s": 18.253, "C": 82.0, "free_B": 2787885056, "mem_B": 5810577408}
+{"trial": "model-nofma", "event": "sample", "s": 18.658, "C": 82.0, "free_B": 2787844096, "mem_B": 5810618368}
+{"trial": "model-nofma", "event": "sample", "s": 19.063, "C": 84.0, "free_B": 2787819520, "mem_B": 5810393088}
+{"trial": "model-nofma", "event": "sample", "s": 19.467, "C": 77.0, "free_B": 2787758080, "mem_B": 5806817280}
+{"trial": "model-nofma", "event": "sample", "s": 19.871, "C": 81.0, "free_B": 2787704832, "mem_B": 5806321664}
+{"trial": "model-nofma", "event": "sample", "s": 20.277, "C": 76.0, "free_B": 2787651584, "mem_B": 5804085248}
+{"trial": "model-nofma", "event": "sample", "s": 20.683, "C": 80.0, "free_B": 2787614720, "mem_B": 5803106304}
+{"trial": "model-nofma", "event": "sample", "s": 21.089, "C": 76.0, "free_B": 2787557376, "mem_B": 5801082880}
+{"trial": "model-nofma", "event": "sample", "s": 21.495, "C": 80.0, "free_B": 2787500032, "mem_B": 5797015552}
+{"trial": "model-nofma", "event": "sample", "s": 21.901, "C": 75.0, "free_B": 2787450880, "mem_B": 5797040128}
+{"trial": "model-nofma", "event": "sample", "s": 22.307, "C": 76.0, "free_B": 2787401728, "mem_B": 5796601856}
+{"trial": "model-nofma", "event": "sample", "s": 22.712, "C": 73.0, "free_B": 2787348480, "mem_B": 5793562624}
+{"trial": "model-nofma", "event": "sample", "s": 23.118, "C": 74.0, "free_B": 2787319808, "mem_B": 5790572544}
+{"trial": "model-nofma", "event": "sample", "s": 23.524, "C": 78.0, "free_B": 2787254272, "mem_B": 5789794304}
+{"trial": "model-nofma", "event": "sample", "s": 23.93, "C": 80.0, "free_B": 2787254272, "mem_B": 5788844032}
+{"trial": "model-nofma", "event": "sample", "s": 24.336, "C": 79.0, "free_B": 2787160064, "mem_B": 5787717632}
+{"trial": "model-nofma", "event": "sample", "s": 24.742, "C": 77.0, "free_B": 2787110912, "mem_B": 5786460160}
+{"trial": "model-nofma", "event": "sample", "s": 25.148, "C": 79.0, "free_B": 2787090432, "mem_B": 5783646208}
+{"trial": "model-nofma", "event": "sample", "s": 25.554, "C": 77.0, "free_B": 2787028992, "mem_B": 5781598208}
+{"trial": "model-nofma", "event": "sample", "s": 25.96, "C": 80.0, "free_B": 2787028992, "mem_B": 5780373504}
+{"trial": "model-nofma", "event": "sample", "s": 26.365, "C": 78.0, "free_B": 2786922496, "mem_B": 5778608128}
+{"trial": "model-nofma", "event": "sample", "s": 26.769, "C": 78.0, "free_B": 2786869248, "mem_B": 5776846848}
+{"trial": "model-nofma", "event": "sample", "s": 27.174, "C": 77.0, "free_B": 2786844672, "mem_B": 5774065664}
+{"trial": "model-nofma", "event": "sample", "s": 27.579, "C": 79.0, "free_B": 2786775040, "mem_B": 5772578816}
+{"trial": "model-nofma", "event": "sample", "s": 27.985, "C": 79.0, "free_B": 2786775040, "mem_B": 5771501568}
+{"trial": "model-nofma", "event": "sample", "s": 28.389, "C": 77.0, "free_B": 2786672640, "mem_B": 5769416704}
+{"trial": "model-nofma", "event": "sample", "s": 28.794, "C": 76.0, "free_B": 2786627584, "mem_B": 5765353472}
+{"trial": "model-nofma", "event": "sample", "s": 29.198, "C": 73.0, "free_B": 2786627584, "mem_B": 5765107712}
+{"trial": "model-nofma", "event": "sample", "s": 29.602, "C": 78.0, "free_B": 2786627584, "mem_B": 5757587456}
+{"trial": "model-nofma", "event": "sample", "s": 30.007, "C": 83.0, "free_B": 2786627584, "mem_B": 5757603840}
+{"trial": "model-nofma", "event": "sample", "s": 30.412, "C": 78.0, "free_B": 2786471936, "mem_B": 5935755264}
+{"trial": "model-nofma", "event": "end", "reason": "", "elapsed_s": 30.716, "exit": 0, "peak_C": 86.0, "end_C": 52.0, "pauses": 303, "footprint_B": 1887946, "throttle": 50348}
+{"trial": "cpu-link-nofma", "event": "start", "label": "cpu-link-nofma", "stage": "build", "cmd": ["nice", "-n", "12", "/usr/bin/c++", "-O3", "-DNDEBUG", "-fopenmp", "build/entry-144-session/cpu/CMakeFiles/nano_grouped_q8_test.dir./benchmarks/prototypes/cpu_grouped_q8_test.cpp.o", "build/entry-144-session/model-nofma.o", "-o", "build/entry-144-session/cpu/nano_grouped_q8_test_nofma", "/usr/lib/libopenblas.so"], "start_C": 50.0, "free_B": 2787651584, "mem_B": 6271496192, "throttle": 50348, "limit_s": 15}
+{"trial": "cpu-link-nofma", "event": "sample", "s": 0.001, "C": 52.0, "free_B": 2787647488, "mem_B": 6271496192}
+{"trial": "cpu-link-nofma", "event": "end", "reason": "", "elapsed_s": 0.104, "exit": 0, "peak_C": 79.0, "end_C": 79.0, "pauses": 0, "footprint_B": 2237739, "throttle": 50348}
+{"trial": "cpu-nofma-off", "event": "start", "label": "cpu-nofma-off", "stage": "check-off", "cmd": ["nice", "-n", "12", "build/entry-144-session/cpu/nano_grouped_q8_test_nofma"], "start_C": 50.0, "free_B": 2787295232, "mem_B": 6277300224, "throttle": 50348, "limit_s": 12}
+{"trial": "cpu-nofma-off", "event": "sample", "s": 0.001, "C": 52.0, "free_B": 2787291136, "mem_B": 6277300224}
+{"trial": "cpu-nofma-off", "event": "end", "reason": "", "elapsed_s": 0.052, "exit": 0, "peak_C": 64.0, "end_C": 64.0, "pauses": 0, "footprint_B": 2238269, "throttle": 50348}
+{"trial": "cpu-nofma-off", "event": "stdout_stderr", "lines": ["PASS fallback only (runtime off or ISA absent)"]}
+{"trial": "cpu-nofma-on", "event": "start", "label": "cpu-nofma-on", "stage": "check-on", "cmd": ["nice", "-n", "12", "build/entry-144-session/cpu/nano_grouped_q8_test_nofma"], "start_C": 49.0, "free_B": 2787287040, "mem_B": 6250110976, "throttle": 50348, "limit_s": 12}
+{"trial": "cpu-nofma-on", "event": "sample", "s": 0.001, "C": 51.0, "free_B": 2787282944, "mem_B": 6250110976}
+{"trial": "cpu-nofma-on", "event": "sample", "s": 0.104, "C": 98.0, "free_B": 2787278848, "mem_B": 6212620288}
+{"trial": "cpu-nofma-on", "event": "sample", "s": 0.356, "C": 97.0, "free_B": 2787278848, "mem_B": 6205005824}
+{"trial": "cpu-nofma-on", "event": "sample", "s": 0.558, "C": 98.0, "free_B": 2787278848, "mem_B": 6205386752}
+{"trial": "cpu-nofma-on", "event": "end", "reason": "", "elapsed_s": 0.91, "exit": 0, "peak_C": 98.0, "end_C": 58.0, "pauses": 3, "footprint_B": 2239457, "throttle": 50355}
+{"trial": "cpu-nofma-on", "event": "stdout_stderr", "lines": ["NANO_CPU_GROUPED_Q8 active qkv K=1024", "NANO_CPU_GROUPED_Q8 active gate_up K=1024", "PASS zero outputs=8192 legacy_bits=exact scalar=8187_exact", "PASS max_pair outputs=8192 legacy_bits=exact scalar=8187_exact", "PASS min_pair outputs=8192 legacy_bits=exact scalar=8187_exact", "PASS ties outputs=8192 legacy_bits=exact scalar=8187_exact", "PASS nonunit_scales outputs=8192 legacy_bits=exact scalar=n/a", "PASS resident_repeat outputs=8192 legacy_bits=exact scalar=n/a"]}
+{"trial": "decoder-grouped", "event": "start", "label": "decoder-grouped", "stage": "compile", "cmd": ["nice", "-n", "12", "/usr/bin/c++", "-DNANO_CPU_GROUPED_Q8=1", "-DNANO_Q8=1", "-DNANO_PANEL=1", "-Inative/nano", "-Ibuild/entry-144-session/cpu", "-isystem", "/usr/include/openblas", "-isystem", "/usr/include/opus", "-O3", "-DNDEBUG", "-std=gnu++20", "-Wall", "-Wextra", "-Wpedantic", "-o", "build/entry-144-session/decoder-grouped.o", "-c", "native/nano/decoder.cpp"], "start_C": 51.0, "free_B": 2787274752, "mem_B": 6312165376, "throttle": 50355, "limit_s": 85}
+{"trial": "decoder-grouped", "event": "sample", "s": 0.002, "C": 52.0, "free_B": 2787270656, "mem_B": 6311632896}
+{"trial": "decoder-grouped", "event": "sample", "s": 0.409, "C": 83.0, "free_B": 2787270656, "mem_B": 6248534016}
+{"trial": "decoder-grouped", "event": "sample", "s": 0.864, "C": 84.0, "free_B": 2787270656, "mem_B": 6192062464}
+{"trial": "decoder-grouped", "event": "sample", "s": 1.27, "C": 73.0, "free_B": 2787270656, "mem_B": 6167896064}
+{"trial": "decoder-grouped", "event": "sample", "s": 1.676, "C": 76.0, "free_B": 2787270656, "mem_B": 6150701056}
+{"trial": "decoder-grouped", "event": "sample", "s": 2.081, "C": 76.0, "free_B": 2787270656, "mem_B": 6131077120}
+{"trial": "decoder-grouped", "event": "sample", "s": 2.486, "C": 78.0, "free_B": 2787270656, "mem_B": 6122770432}
+{"trial": "decoder-grouped", "event": "sample", "s": 2.891, "C": 73.0, "free_B": 2787270656, "mem_B": 6112600064}
+{"trial": "decoder-grouped", "event": "sample", "s": 3.297, "C": 77.0, "free_B": 2787270656, "mem_B": 6101929984}
+{"trial": "decoder-grouped", "event": "sample", "s": 3.703, "C": 73.0, "free_B": 2787270656, "mem_B": 6085668864}
+{"trial": "decoder-grouped", "event": "sample", "s": 4.108, "C": 76.0, "free_B": 2787270656, "mem_B": 6072872960}
+{"trial": "decoder-grouped", "event": "sample", "s": 4.513, "C": 77.0, "free_B": 2787270656, "mem_B": 6055600128}
+{"trial": "decoder-grouped", "event": "sample", "s": 4.918, "C": 75.0, "free_B": 2787270656, "mem_B": 6038597632}
+{"trial": "decoder-grouped", "event": "sample", "s": 5.323, "C": 76.0, "free_B": 2787270656, "mem_B": 6021320704}
+{"trial": "decoder-grouped", "event": "sample", "s": 5.728, "C": 78.0, "free_B": 2787270656, "mem_B": 6004011008}
+{"trial": "decoder-grouped", "event": "sample", "s": 6.133, "C": 72.0, "free_B": 2787270656, "mem_B": 5986004992}
+{"trial": "decoder-grouped", "event": "sample", "s": 6.54, "C": 80.0, "free_B": 2787270656, "mem_B": 5973692416}
+{"trial": "decoder-grouped", "event": "sample", "s": 6.945, "C": 72.0, "free_B": 2787270656, "mem_B": 5965594624}
+{"trial": "decoder-grouped", "event": "sample", "s": 7.349, "C": 77.0, "free_B": 2787270656, "mem_B": 5950447616}
+{"trial": "decoder-grouped", "event": "sample", "s": 7.755, "C": 76.0, "free_B": 2787270656, "mem_B": 5933391872}
+{"trial": "decoder-grouped", "event": "sample", "s": 8.159, "C": 73.0, "free_B": 2787270656, "mem_B": 5920866304}
+{"trial": "decoder-grouped", "event": "sample", "s": 8.564, "C": 76.0, "free_B": 2787270656, "mem_B": 5916241920}
+{"trial": "decoder-grouped", "event": "sample", "s": 8.97, "C": 79.0, "free_B": 2787270656, "mem_B": 5908176896}
+{"trial": "decoder-grouped", "event": "sample", "s": 9.375, "C": 70.0, "free_B": 2787270656, "mem_B": 5902393344}
+{"trial": "decoder-grouped", "event": "sample", "s": 9.781, "C": 73.0, "free_B": 2787270656, "mem_B": 5898199040}
+{"trial": "decoder-grouped", "event": "sample", "s": 10.186, "C": 77.0, "free_B": 2787266560, "mem_B": 5898203136}
+{"trial": "decoder-grouped", "event": "sample", "s": 10.592, "C": 78.0, "free_B": 2787266560, "mem_B": 5896105984}
+{"trial": "decoder-grouped", "event": "sample", "s": 10.997, "C": 79.0, "free_B": 2787266560, "mem_B": 5896105984}
+{"trial": "decoder-grouped", "event": "sample", "s": 11.402, "C": 75.0, "free_B": 2787266560, "mem_B": 5895331840}
+{"trial": "decoder-grouped", "event": "sample", "s": 11.808, "C": 73.0, "free_B": 2787250176, "mem_B": 5893464064}
+{"trial": "decoder-grouped", "event": "sample", "s": 12.213, "C": 79.0, "free_B": 2787209216, "mem_B": 5891309568}
+{"trial": "decoder-grouped", "event": "sample", "s": 12.618, "C": 84.0, "free_B": 2787201024, "mem_B": 5887225856}
+{"trial": "decoder-grouped", "event": "sample", "s": 13.024, "C": 82.0, "free_B": 2787205120, "mem_B": 5885390848}
+{"trial": "decoder-grouped", "event": "sample", "s": 13.581, "C": 82.0, "free_B": 2787201024, "mem_B": 5884661760}
+{"trial": "decoder-grouped", "event": "sample", "s": 13.986, "C": 78.0, "free_B": 2787201024, "mem_B": 5880733696}
+{"trial": "decoder-grouped", "event": "sample", "s": 14.391, "C": 74.0, "free_B": 2787201024, "mem_B": 5877149696}
+{"trial": "decoder-grouped", "event": "sample", "s": 14.796, "C": 78.0, "free_B": 2787094528, "mem_B": 5877501952}
+{"trial": "decoder-grouped", "event": "sample", "s": 15.201, "C": 84.0, "free_B": 2787065856, "mem_B": 5877542912}
+{"trial": "decoder-grouped", "event": "sample", "s": 15.605, "C": 81.0, "free_B": 2787020800, "mem_B": 5871792128}
+{"trial": "decoder-grouped", "event": "sample", "s": 16.012, "C": 84.0, "free_B": 2786967552, "mem_B": 5871792128}
+{"trial": "decoder-grouped", "event": "sample", "s": 16.418, "C": 82.0, "free_B": 2786902016, "mem_B": 5873131520}
+{"trial": "decoder-grouped", "event": "sample", "s": 16.825, "C": 79.0, "free_B": 2786848768, "mem_B": 5872394240}
+{"trial": "decoder-grouped", "event": "sample", "s": 17.231, "C": 84.0, "free_B": 2786799616, "mem_B": 5870141440}
+{"trial": "decoder-grouped", "event": "sample", "s": 17.637, "C": 81.0, "free_B": 2786738176, "mem_B": 5866766336}
+{"trial": "decoder-grouped", "event": "sample", "s": 18.042, "C": 83.0, "free_B": 2786680832, "mem_B": 5866803200}
+{"trial": "decoder-grouped", "event": "sample", "s": 18.447, "C": 83.0, "free_B": 2786660352, "mem_B": 5858607104}
+{"trial": "decoder-grouped", "event": "sample", "s": 18.852, "C": 78.0, "free_B": 2786590720, "mem_B": 5858353152}
+{"trial": "decoder-grouped", "event": "sample", "s": 19.258, "C": 84.0, "free_B": 2786590720, "mem_B": 5858422784}
+{"trial": "decoder-grouped", "event": "sample", "s": 19.664, "C": 85.0, "free_B": 2786500608, "mem_B": 5858271232}
+{"trial": "decoder-grouped", "event": "sample", "s": 20.069, "C": 85.0, "free_B": 2786471936, "mem_B": 5863075840}
+{"trial": "decoder-grouped", "event": "sample", "s": 20.474, "C": 78.0, "free_B": 2786410496, "mem_B": 5854466048}
+{"trial": "decoder-grouped", "event": "sample", "s": 20.88, "C": 76.0, "free_B": 2786410496, "mem_B": 5854523392}
+{"trial": "decoder-grouped", "event": "sample", "s": 21.285, "C": 79.0, "free_B": 2786410496, "mem_B": 5854523392}
+{"trial": "decoder-grouped", "event": "sample", "s": 21.69, "C": 81.0, "free_B": 2786324480, "mem_B": 5854609408}
+{"trial": "decoder-grouped", "event": "sample", "s": 22.096, "C": 83.0, "free_B": 2786324480, "mem_B": 5854609408}
+{"trial": "decoder-grouped", "event": "sample", "s": 22.501, "C": 87.0, "free_B": 2786320384, "mem_B": 5854457856}
+{"trial": "decoder-grouped", "event": "sample", "s": 22.906, "C": 86.0, "free_B": 2786320384, "mem_B": 5850730496}
+{"trial": "decoder-grouped", "event": "end", "reason": "", "elapsed_s": 23.312, "exit": 0, "peak_C": 87.0, "end_C": 77.0, "pauses": 227, "footprint_B": 2600561, "throttle": 50355}
+{"trial": "nano-link", "event": "start", "label": "nano-link", "stage": "build", "cmd": ["nice", "-n", "12", "/usr/bin/c++", "-O3", "-DNDEBUG", "-fopenmp", "build/nano-cpu-throughput/CMakeFiles/nano.dir/main.cpp.o", "build/entry-144-session/model-nofma.o", "build/nano-cpu-throughput/CMakeFiles/nano.dir/audio.cpp.o", "build/nano-cpu-throughput/CMakeFiles/nano.dir/encoder.cpp.o", "build/entry-144-session/decoder-grouped.o", "build/nano-cpu-throughput/CMakeFiles/nano.dir/alignment.cpp.o", "-o", "build/entry-144-session/cpu/nano", "/usr/lib/libicuuc.so", "/usr/lib/libopenblas.so", "/usr/lib/libsndfile.so", "/usr/lib/libsamplerate.so", "/usr/lib/libfftw3f.so", "-ldl"], "start_C": 50.0, "free_B": 2786906112, "mem_B": 6263816192, "throttle": 50355, "limit_s": 15}
+{"trial": "nano-link", "event": "sample", "s": 0.001, "C": 53.0, "free_B": 2786902016, "mem_B": 6263816192}
+{"trial": "nano-link", "event": "end", "reason": "", "elapsed_s": 0.155, "exit": 0, "peak_C": 80.0, "end_C": 76.0, "pauses": 0, "footprint_B": 3317040, "throttle": 50355}
+{"trial": "cpu-ab", "type": "setup", "binary": "build/entry-144-session/cpu/nano", "binary_sha256": "8e73dfc303c49d5416ac139bd57534d5eed473ae102627818c3bd8d14077e329", "model_sha256": "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14", "audio_sha256": "f9dbd1282c3e26246abb4b1e90c617fbfb2505561081b5acc872a2d698aa2039", "reference_sha256": "ba7ddd3589db7c6be69847565aec9112514389390e5786f9d63624b88ae77b7d", "sample": "en_us-1852__row_000300", "source": {"manifest_sha256": "2b6f4fa6ec03eb240d8294fa2e085451f64602e8ff9aa11eb9e13ae2578d96f7", "source_samples_json_sha256": "d579d56fb44f8d6e8a2c2b7c4d7dc9f3908aaa51dc1a13ae18473ca28396a193"}, "order": "AB", "device": "cpu", "threads": 2, "peak_abort_C": 100, "pause_C": 93, "guard_s": 36, "first_ready_GiB": 2}
+{"trial": "cpu-ab", "type": "dispatch", "arm": "A", "trace": [], "flags": []}
+{"trial": "cpu-ab", "type": "abort", "reason": "temperature/deadline (100.0C)", "temperature_C": 89.0}
+{"trial": "cpu-ab25", "type": "setup", "binary": "build/entry-144-session/cpu/nano", "binary_sha256": "8e73dfc303c49d5416ac139bd57534d5eed473ae102627818c3bd8d14077e329", "model_sha256": "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14", "audio_sha256": "f9dbd1282c3e26246abb4b1e90c617fbfb2505561081b5acc872a2d698aa2039", "reference_sha256": "ba7ddd3589db7c6be69847565aec9112514389390e5786f9d63624b88ae77b7d", "sample": "en_us-1852__row_000300", "source": {"manifest_sha256": "2b6f4fa6ec03eb240d8294fa2e085451f64602e8ff9aa11eb9e13ae2578d96f7", "source_samples_json_sha256": "d579d56fb44f8d6e8a2c2b7c4d7dc9f3908aaa51dc1a13ae18473ca28396a193"}, "order": "AB", "device": "cpu", "threads": 1, "peak_abort_C": 100, "pause_C": 93, "guard_s": 48, "run_ms": 20, "rest_ms": 60, "first_ready_GiB": 2}
+{"trial": "cpu-ab25", "type": "dispatch", "arm": "A", "trace": [], "flags": []}
+{"trial": "cpu-ab25", "type": "abort", "reason": "temperature/deadline (100.0C)", "temperature_C": 69.0}
+{"trial": "nano_grouped_q8_test", "event": "objdump -dC (selected FP scalar instructions)", "sha256": "f6534d12e926a76eb22d2508c4fe919fbb4071ca58da84598e56ca8bb09c0836", "lines": ["000000000000ac10 <nano::(anonymous namespace)::grouped_nano_gemv(float const*, std::array<nano::(anonymous namespace)::PackedSegment, 3ul> const&, bool) [clone ._omp_fn.0]>:", "    ad7b:\tc5 fa 59 04 07       \tvmulss (%rdi,%rax,1),%xmm0,%xmm0", "    ad80:\tc4 c2 79 b9 24 01    \tvfmadd231ss (%r9,%rax,1),%xmm0,%xmm4", "    ae8d:\tc5 fa 59 04 0f       \tvmulss (%rdi,%rcx,1),%xmm0,%xmm0", "    ae92:\tc4 c2 79 b9 24 09    \tvfmadd231ss (%r9,%rcx,1),%xmm0,%xmm4", "000000000000af00 <nano::(anonymous namespace)::q8_matvec(nano::(anonymous namespace)::Q8Weights const&, float const*, float*) [clone ._omp_fn.0]>:", "    b28d:\tc4 a1 7a 59 04 20    \tvmulss (%rax,%r12,1),%xmm0,%xmm0", "    b298:\tc4 a1 7a 59 04 20    \tvmulss (%rax,%r12,1),%xmm0,%xmm0", "    b2a2:\tc5 f2 58 c8          \tvaddss %xmm0,%xmm1,%xmm1"]}
+{"trial": "nano_grouped_q8_test_nofma", "event": "objdump -dC (selected FP scalar instructions)", "sha256": "144f4a0bf183872f73700a01cc98fa5b0b2384c6398f51e8072db3306ba57f31", "lines": ["000000000000acb0 <nano::(anonymous namespace)::grouped_nano_gemv(float const*, std::array<nano::(anonymous namespace)::PackedSegment, 3ul> const&, bool) [clone ._omp_fn.0]>:", "    ae19:\tc5 fa 59 04 17       \tvmulss (%rdi,%rdx,1),%xmm0,%xmm0", "    ae1e:\tc4 c1 7a 59 04 10    \tvmulss (%r8,%rdx,1),%xmm0,%xmm0", "    ae28:\tc5 da 58 e0          \tvaddss %xmm0,%xmm4,%xmm4", "    af39:\tc5 fa 59 04 07       \tvmulss (%rdi,%rax,1),%xmm0,%xmm0", "    af3e:\tc5 fa 59 04 06       \tvmulss (%rsi,%rax,1),%xmm0,%xmm0", "    af47:\tc5 da 58 e0          \tvaddss %xmm0,%xmm4,%xmm4", "000000000000afb0 <nano::(anonymous namespace)::q8_matvec(nano::(anonymous namespace)::Q8Weights const&, float const*, float*) [clone ._omp_fn.0]>:", "    b34d:\tc4 a1 7a 59 04 20    \tvmulss (%rax,%r12,1),%xmm0,%xmm0", "    b358:\tc4 a1 7a 59 04 20    \tvmulss (%rax,%r12,1),%xmm0,%xmm0", "    b362:\tc5 f2 58 c8          \tvaddss %xmm0,%xmm1,%xmm1"]}

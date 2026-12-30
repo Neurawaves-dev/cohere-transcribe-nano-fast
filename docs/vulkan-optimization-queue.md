@@ -88,3 +88,31 @@ runs until a milestone):
   1.32-1.42 s vs 0.87-0.93 s CPU attention — REJECTED as default
   (opt-in via NANO_VULKAN_DECODE_ATTN=1). Proper form is split-K:
   multiple workgroups per head over key blocks + (m,l,O) reduce pass.
+
+### Next single-clip trial — vector loads in fused gate/up (not run)
+
+- **Hypothesis:** Entry 140's tiled32v2 vec4 fast path improves standalone
+  SGEMM, but the resident encoder's fused gate/up uses a separate
+  `gate_up_silu.comp` shader with scalar tile loads. Vec4 loads on complete
+  interior tiles could reduce bounds checks and load instructions without
+  changing the dot-product accumulation, bias, SiLU or multiply order.
+- **Trial:** Add an opt-in candidate, leaving the current fused shader as
+  the control. Use a workgroup-uniform interior/alignment/stride guard,
+  with the original scalar path for tails and incompatible inputs. Check
+  both fused dispatch sites in `native/nano/vulkan_gemm.cpp`. Cover
+  representative production M=315/322/650, K=768, N=2304 and an
+  unaligned-stride or edge case in the targeted kernel correctness check.
+  Turning fused gate/up off is not the control: that unfuses the operation.
+- **Gate:** Once thermal headroom permits, run one GPU process at a time
+  and alternate control/candidate on the same single long clip, using
+  the GTX 1650 Ti explicitly. Log backend confirmation, temperature,
+  encoder and total wall times, and exact transcript plus word-timestamp
+  parity. Keep the candidate opt-in unless a meaningful gain clears
+  measurement noise and parity passes. No corpus run for this iteration.
+- **Baseline caveat:** Do not use the untracked Vulkan9 run for a speed
+  comparison: its result file marks only 3/84 measured samples as exact.
+  Cause is not established. Do not change or delete that file.
+- **Current status:** Plan only. CPU testing briefly hit the laptop's
+  thermal limit; no Vulkan compile, kernel run, or throughput test was
+  performed in this pass. Leave split-K decode attention and fence-wait
+  changes for later, evidence-led trials.

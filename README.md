@@ -115,6 +115,16 @@ pipeline flow first, then the speed bars. No video frames were reused.*
 
 ## Native runtime build and run
 
+For the GTX 1650 Ti and the local Q8_0 GGUF, see the
+[packed CUDA engine and one-time packing command](docs/cuda-q8-150.md).
+Use `--device cuda --cuda-q8 build/nano-q8/nano-q8.safetensors` with the new
+build. This opt-in path has separate correctness evidence. The throughput
+records above belong to the earlier runtime.
+
+Current packed-Q8 validation: **26/28** exact official reference transcripts
+on the pinned fixtures; see the [batch-one follow-up](docs/packed-q8-b1-followup.md)
+for the latest single-clip timing, accuracy caveats and scratch-only experiments.
+
 Dependencies: CMake/Ninja, OpenBLAS, libsndfile, libsamplerate, FFTW3f, ICU,
 nlohmann-json (via pkg-config). Optional: CUDA 12.8+ for the GPU lane.
 

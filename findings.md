@@ -64,6 +64,45 @@
   CrispASR entry-point and precision corrections that affect how native
   session measurements should be interpreted.
 
+## CUDA SASS optimization findings (`sm_75`)
+
+- The official BF16 `models/cohere-transcribe-2.0-nano/model.safetensors`
+  target is absent (dangling symlink to the sibling checkout). The supplied
+  Q8_0 GGUF has 915 tensors: 579 F32, 335 Q8_0, one F16 `ctc.weight`.
+- `native/nano/tensors.jsonl` expands to 939 tensors: 915 BF16 payloads
+  plus 24 scalar I64 `encoder.layers.{i}.conv.batch_norm.num_batches_tracked`.
+  `native/nano/model.cpp` requires exact config/processor bytes, exact
+  dtype/shape per contract entry, contiguous ascending offsets from zero,
+  no extra/trailing bytes, and expands BF16 to FP32 resident tensors while
+  skipping I64 entries.
+- Complete mapping from GGUF names to native names was verified for all
+  915 sources with zero shape mismatches after reversing GGUF dimensions
+  and restoring singleton dimensions:
+  - 573 F32 and 287 Q8_0 tensors map to exact reversed shapes.
+  - 48 Q8_0 and 5 F32 tensors map to reversed shape plus a trailing `1`
+    (pointwise convolutions, boundary pointwise weights, `ctc.weight`).
+  - `fe.mel_fb` maps to `preprocessor.featurizer.fb` with a leading `1`.
+  - The single F16 tensor `ctc.weight` maps to
+    `aux_ctc.heads.8.net.1.weight [14965,768,1]` (shape adds trailing `1`).
+- `benchmarks/convert_gguf_native.py` performs deterministic streaming
+  conversion (915 BF16 tensors, 24 zero I64 counters, 912,037,838 payload
+  bytes, source SHA-256 in metadata) to the existing symlink target so the
+  symlink layout is preserved. Native CUDA build is
+  `build/nano-cuda/nano`; embedded `sm_75` cubin is at ELF offset 769920
+  (383,520 bytes, 48 kernels).
+- Entry 148 established the fastest prior validated exact configuration
+  on the pinned English clip (`en_us-1852__row_000300`, 25.68 s):
+  `OPENBLAS_NUM_THREADS=1 NANO_LT_SELECT=0 NANO_CUDA_BOUNDARY_PATCHES=1 NANO_CUDA_BOUNDARY_CHAIN=1`,
+  `--device cuda --threads 1`, overlap off, warm AB/BA median
+  231.888 → 225.692 ms (110.743 → 113.783 RTFx), all 41 word records
+  exact. Raw run: `benchmarks/runs/native/cuda-boundary-overlap-148.jsonl`.
+- CUDA Explorer `sm_75` schedule-edit suspension is lifted in
+  `cudaparsers` (Rust/FFI), `core/rsi_core/edit_suspension.py`, and
+  `sass-isa/sched_rs`; Python `Scheduler("sm_75", ..., python=True)` on
+  real `attn_fused2_kernel<2>` produced valid 1,288-instruction scheduled
+  words with no refusal. `cuda-edit patch-words` validates original words
+  before rewriting same-size cubin words.
+
 ## Starting hypotheses for the search (to be ranked by profile data)
 
 1. Decoder projection path (OpenBLAS SGEMM per token step plus per-step
