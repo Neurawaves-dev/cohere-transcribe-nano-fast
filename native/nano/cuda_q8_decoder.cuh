@@ -164,6 +164,10 @@ __global__ void q8_greedy(const float4* logits, int* cursor) {
     }
 }
 
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+#include "cuda_sm75_self.cuh"
+#endif
+
 class Q8Decoder {
     static constexpr int context = 512, frames = 512, layers = 4;
     static constexpr float eps = 2.44140625e-10f;
@@ -259,10 +263,29 @@ class Q8Decoder {
                 engine.mv<Q8MV::QKV,true>(w.k,s->h,s->qkv+1024,w.v,{},1,stream);
             else
                 engine.mv<Q8MV::QKV,true>(w.q,s->h,s->qkv,w.k,w.v,1,stream);
-            decoder_cache_write<<<4,128,0,stream>>>(s->qkv+1024,s->qkv+1536,s->self_k[i],s->self_v[i],
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+            const bool fast_self = !cache_only && engine.fast_self();
+            if (!fast_self || chunks > 2)
+#endif
+                decoder_cache_write<<<4,128,0,stream>>>(s->qkv+1024,s->qkv+1536,s->self_k[i],s->self_v[i],
                 w.kn,s->rotor[0],s->rotor[1],128,eps,cursor);
             if (cache_only) break;
-            attn_fused2_kernel<2,true><<<8*chunks,256,0,stream>>>(s->qkv,s->self_k[i],s->self_v[i],
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+            if (fast_self) {
+                auto attend_self = [&](auto count) {
+                    constexpr int n = decltype(count)::value;
+                    q8_sm75_self<n,(n<=2)><<<8*n,512,0,stream>>>(s->qkv,s->self_k[i],s->self_v[i],
+                        w.qn,cursor,n == 1 ? s->attn : s->partial,s->mx,s->sum,s->rotor[0],s->rotor[1],w.kn);
+                };
+                switch (chunks) {
+                    case 1: attend_self(std::integral_constant<int,1>{}); break;
+                    case 2: attend_self(std::integral_constant<int,2>{}); break;
+                    case 3: attend_self(std::integral_constant<int,3>{}); break;
+                    default: attend_self(std::integral_constant<int,4>{}); break;
+                }
+            } else
+#endif
+                attn_fused2_kernel<2,true><<<8*chunks,256,0,stream>>>(s->qkv,s->self_k[i],s->self_v[i],
                 chunks == 1 ? s->attn : s->partial,s->mx,s->sum,8,4,128,512,0,scale,chunks,
                 w.qn,s->rotor[0],s->rotor[1],eps,cursor);
             if (chunks != 1) reduce(chunks);

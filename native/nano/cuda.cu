@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <cstdio>
 #include <memory>
@@ -2903,7 +2904,11 @@ public:
             boundary_patches5<<<dim3(5,frames),256>>>(norm,patches,frames,256,1<<i);
             gemm_tn_tensor(256,frames,1280,tensor(prefix+"conv.weight"),patches,1280,hidden,256,
                            "boundary dilated convolution");
-            boundary_gelu_checked<<<frames,256>>>(hidden,w(prefix+"conv.bias"),invalid);
+            const float* conv_bias = w(prefix+"conv.bias");
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+            if (!q8.fast_gelu(hidden,conv_bias,invalid,frames))
+#endif
+                boundary_gelu_checked<<<frames,256>>>(hidden,conv_bias,invalid);
             gemm_tn_tensor(256,frames,256,tensor(prefix+"pw.weight"),hidden,256,norm,256,
                            "boundary pointwise convolution");
             boundary_residual<<<frames,256>>>(state,norm,w(prefix+"pw.bias"));

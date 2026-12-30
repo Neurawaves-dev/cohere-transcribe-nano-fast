@@ -349,6 +349,7 @@ __global__ void q8_embedding_row(Q8View emb, int id, float* x, const int* sequen
 #include "cuda_q8_r4.cuh"
 #include "cuda_sm75_softmax.cuh"
 #include "cuda_sm75_norm.cuh"
+#include "cuda_sm75_gelu.cuh"
 #endif
 
 #ifndef NANO_Q8_KERNELS_ONLY
@@ -372,7 +373,7 @@ class Q8Engine {
 
 #ifdef NANO_CUDA_SM75_EXPERIMENT
     // Read once, before graph capture. The graph always replays the same kernels.
-    enum class Mode { Stock, All, R4, Warp, Norm };
+    enum class Mode { Stock, All, R4, Warp, Norm, Self, Gelu };
     const Mode mode = [] {
         const char* s = std::getenv("NANO_CUDA_SM75");
         if (!s || !std::strcmp(s,"0")) return Mode::Stock;
@@ -380,11 +381,14 @@ class Q8Engine {
         if (!std::strcmp(s,"r4")) return Mode::R4;
         if (!std::strcmp(s,"warp")) return Mode::Warp;
         if (!std::strcmp(s,"norm")) return Mode::Norm;
+        if (!std::strcmp(s,"self")) return Mode::Self;
+        if (!std::strcmp(s,"gelu")) return Mode::Gelu;
         std::fprintf(stderr,"Unknown NANO_CUDA_SM75 mode, using stock kernels\n");
         return Mode::Stock;
     }();
     size_t warp_calls = 0, warp_long = 0, warp_disabled = 0, warp_no_lt = 0;
-    size_t norm_submissions = 0;
+    size_t norm_submissions = 0, self_submissions = 0, gelu_calls = 0;
+    DeviceBuffer erf_table;
     size_t r4_calls[513] = {}, r4_fallbacks = 0, r4_short_tails = 0;
 
     bool use_r4(int m) {
@@ -415,11 +419,12 @@ public:
 #ifdef NANO_CUDA_SM75_EXPERIMENT
         if (matrices && mode != Mode::Stock) {
             const char* requested = mode == Mode::All ? "all" : mode == Mode::R4 ? "r4" :
-                                    mode == Mode::Warp ? "warp" : "norm";
+                                    mode == Mode::Warp ? "warp" : mode == Mode::Norm ? "norm" :
+                                    mode == Mode::Self ? "self" : "gelu";
             std::fprintf(stderr,"CUDA SM75 requested=%s warp_calls=%zu warp_long=%zu warp_disabled=%zu "
-                                "warp_no_lt=%zu norm_submissions=%zu r4_outside_1_512=%zu "
+                                "warp_no_lt=%zu norm_submissions=%zu self_submissions=%zu gelu_calls=%zu r4_outside_1_512=%zu "
                                 "r4_short_tails=%zu r4_calls_by_frames=",
-                         requested,warp_calls,warp_long,warp_disabled,warp_no_lt,norm_submissions,r4_fallbacks,r4_short_tails);
+                         requested,warp_calls,warp_long,warp_disabled,warp_no_lt,norm_submissions,self_submissions,gelu_calls,r4_fallbacks,r4_short_tails);
             for (int m=1; m<=512; ++m) if (r4_calls[m]) std::fprintf(stderr,"%d:%zu,",m,r4_calls[m]);
             std::fputc('\n',stderr);
         }
@@ -437,6 +442,27 @@ public:
         else if (!online) ++warp_disabled;
         else if (rows > 384) ++warp_long;
         else ++warp_no_lt;
+    }
+
+    bool fast_self() {
+        if (mode != Mode::All && mode != Mode::Self) return false;
+        ++self_submissions;
+        return true;
+    }
+
+    bool fast_gelu(float* values, const float* bias, int* invalid, int frames) {
+        if (mode != Mode::All && mode != Mode::Gelu) return false;
+        if (!erf_table.size()) {
+            Sm75ErfRow table[129];
+            sm75_make_erf_table(table);
+            erf_table.reserve(sizeof(table));
+            check(cudaMemcpy(erf_table.data<void>(),table,sizeof(table),cudaMemcpyHostToDevice),
+                  "upload SM75 erf coefficients");
+        }
+        sm75_boundary_gelu<<<frames,256>>>(values,bias,invalid,erf_table.data<Sm75ErfRow>());
+        check(cudaGetLastError(), "launch SM75 checked boundary GELU");
+        ++gelu_calls;
+        return true;
     }
 
     bool fast_norm(const float* x, float* y, const float* gain, cudaStream_t stream) {
