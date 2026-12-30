@@ -3089,9 +3089,9 @@ public:
         float* device_output = ff_output.data<float>();
         const float alpha = 1.0f, beta = 0.0f;
         if (qw.packed()) {
-            const auto normed = q8.normalized(enc_x.data<float>(), norm_weights, rows);
-            q8.project<Q8Op::QKV>(normed, rows, {q8.view(qw,true),nullptr,device_q},
-                {q8.view(kw,true),nullptr,device_k}, {q8.view(vw,true),nullptr,device_v});
+            q8.encoder_projection<Q8Op::QKV>(enc_x.data<float>(), norm_weights, rows,
+                {q8.view(qw,true),nullptr,device_q}, {q8.view(kw,true),nullptr,device_k},
+                {q8.view(vw,true),nullptr,device_v});
         } else {
             rms_norm_rows<<<rows, 128>>>(enc_x.data<float>(), device_normed, norm_weights, width,
                                          2.44140625e-10f);
@@ -3119,13 +3119,21 @@ public:
         }
         const float scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
         bool attn_done = false;
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        const bool request_warp = qw.packed() && q8.warp_requested();
+        bool used_warp = false;
+#endif
         if (use_lt && attn_lt_mode == 2 && rows <= 1536) {
             float* sb = att_scores_b.data<float>();
             LtAttnArm* sa = lt_attn_arm(2, rows, head_dim, width, device_k, device_q, sb);
             LtAttnArm* aa = lt_attn_arm(3, rows, head_dim, width, device_v, sb, device_output);
             if (sa && aa && lt_attn_call(sa, &scale, device_k, device_q, sb)) {
                 if (use_softmax_online && rows <= 1024) {
-                    softmax_rows_batched_online<<<heads * rows, 128>>>(sb, rows);
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+                    used_warp = request_warp && width == 768 && sm75_warp_softmax(sb, rows);
+                    if (!used_warp)
+#endif
+                        softmax_rows_batched_online<<<heads * rows, 128>>>(sb, rows);
                 } else {
                     softmax_rows_batched_passes<<<heads * rows, 128>>>(sb, rows);
                 }
@@ -3133,6 +3141,9 @@ public:
                 attn_done = lt_attn_call(aa, &alpha, device_v, sb, device_output);
             }
         }
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if (request_warp) q8.record_softmax(used_warp && attn_done, rows, use_softmax_online);
+#endif
         if (!attn_done && use_lt && attn_lt_mode == 1) {
             LtAttnArm* sa = lt_attn_arm(0, rows, head_dim, width, device_k, device_q, device_scores);
             LtAttnArm* aa = lt_attn_arm(1, rows, head_dim, width, device_v, device_scores, device_output);
@@ -3169,8 +3180,8 @@ public:
             }
         }
         if (out_w.packed()) {
-            q8.project<Q8Op::Residual>(q8.quantize(device_output,rows,width,width), rows,
-                                        {q8.view(out_w,true),out_b_dev,enc_x.data<float>()});
+            q8.encoder_projection<Q8Op::Residual>(device_output, nullptr, rows,
+                {q8.view(out_w,true),out_b_dev,enc_x.data<float>()});
             return true;
         }
         float* final_out = att_q.data<float>();
@@ -3232,8 +3243,8 @@ public:
         const std::size_t act_bytes = static_cast<std::size_t>(rows) * width * sizeof(float);
         if (pw1_w.packed()) {
             conv_gates.reserve(act_bytes);
-            const auto a = q8.normalized(enc_x.data<float>(), norm_weights, rows);
-            q8.project<Q8Op::GLU>(a, rows, {q8.view(pw1_w,true),pw1_bias,conv_gates.data<float>()});
+            q8.encoder_projection<Q8Op::GLU>(enc_x.data<float>(), norm_weights, rows,
+                {q8.view(pw1_w,true),pw1_bias,conv_gates.data<float>()});
             const auto dw = q8.depthwise(conv_gates.data<float>(), rows, dw_weights, dw_bias,
                                          mean_weights, var_weights, gain_weights, shift_weights);
             q8.project<Q8Op::Residual>(dw, rows, {q8.view(pw2_w,true),pw2_bias,enc_x.data<float>()});

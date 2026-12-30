@@ -345,6 +345,13 @@ __global__ void q8_embedding_row(Q8View emb, int id, float* x, const int* sequen
     reinterpret_cast<float4*>(x)[i] = make_float4(d*v.x,d*v.y,d*v.z,d*v.w);
 }
 
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+#include "cuda_q8_r4.cuh"
+#include "cuda_sm75_softmax.cuh"
+#include "cuda_sm75_norm.cuh"
+#endif
+
+#ifndef NANO_Q8_KERNELS_ONLY
 class Q8Engine {
     DeviceBuffer weights;
     DeviceBuffer scratch[3];
@@ -363,12 +370,83 @@ class Q8Engine {
         return {buf.data<int>(), reinterpret_cast<float*>(buf.data<int8_t>() + codes), k, pitch};
     }
 
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+    // Read once, before graph capture. The graph always replays the same kernels.
+    enum class Mode { Stock, All, R4, Warp, Norm };
+    const Mode mode = [] {
+        const char* s = std::getenv("NANO_CUDA_SM75");
+        if (!s || !std::strcmp(s,"0")) return Mode::Stock;
+        if (!std::strcmp(s,"1")) return Mode::All;
+        if (!std::strcmp(s,"r4")) return Mode::R4;
+        if (!std::strcmp(s,"warp")) return Mode::Warp;
+        if (!std::strcmp(s,"norm")) return Mode::Norm;
+        std::fprintf(stderr,"Unknown NANO_CUDA_SM75 mode, using stock kernels\n");
+        return Mode::Stock;
+    }();
+    size_t warp_calls = 0, warp_long = 0, warp_disabled = 0, warp_no_lt = 0;
+    size_t norm_submissions = 0;
+    size_t r4_calls[513] = {}, r4_fallbacks = 0, r4_short_tails = 0;
+
+    bool use_r4(int m) {
+        if (mode != Mode::All && mode != Mode::R4) return false;
+        if (m < 1 || m > 512) { ++r4_fallbacks; return false; }
+        // At two or three tiles with <=32 live rows in the last tile,
+        // the stock half-tile path wins. Keep its original packing too.
+        if ((m >= 65 && m <= 96) || (m >= 129 && m <= 160)) {
+            ++r4_short_tails;
+            return false;
+        }
+        ++r4_calls[m];
+        return true;
+    }
+
+    template<bool Normalize>
+    Q8Rows4 pack_r4(const float* x, const float* gain, int m) {
+        Q8Rows4 out(workspace(0,m,768));
+        q8_r4_pack768<Normalize><<<(m+3)/4,192>>>(reinterpret_cast<const float4*>(x),
+                                                   reinterpret_cast<const float4*>(gain),out,m);
+        check(cudaGetLastError(), "pack four-row CUDA Q8 input");
+        return out;
+    }
+#endif
+
 public:
     ~Q8Engine() {
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if (matrices && mode != Mode::Stock) {
+            const char* requested = mode == Mode::All ? "all" : mode == Mode::R4 ? "r4" :
+                                    mode == Mode::Warp ? "warp" : "norm";
+            std::fprintf(stderr,"CUDA SM75 requested=%s warp_calls=%zu warp_long=%zu warp_disabled=%zu "
+                                "warp_no_lt=%zu norm_submissions=%zu r4_outside_1_512=%zu "
+                                "r4_short_tails=%zu r4_calls_by_frames=",
+                         requested,warp_calls,warp_long,warp_disabled,warp_no_lt,norm_submissions,r4_fallbacks,r4_short_tails);
+            for (int m=1; m<=512; ++m) if (r4_calls[m]) std::fprintf(stderr,"%d:%zu,",m,r4_calls[m]);
+            std::fputc('\n',stderr);
+        }
+#endif
         if (matrices) std::fprintf(stderr,
             "CUDA Q8_0 matrices=%zu weight_bytes=%zu tile_launches=%zu gemv_submissions=%zu\n",
             matrices, weights.size(), tiles, vectors);
     }
+
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+    bool warp_requested() const { return mode == Mode::All || mode == Mode::Warp; }
+
+    void record_softmax(bool used, int rows, bool online) {
+        if (used) ++warp_calls;
+        else if (!online) ++warp_disabled;
+        else if (rows > 384) ++warp_long;
+        else ++warp_no_lt;
+    }
+
+    bool fast_norm(const float* x, float* y, const float* gain, cudaStream_t stream) {
+        if (mode != Mode::All && mode != Mode::Norm) return false;
+        q8_sm75_norm<<<1,128,0,stream>>>(x,y,gain);
+        check(cudaGetLastError(), "launch SM75 decoder norm");
+        ++norm_submissions;
+        return true;
+    }
+#endif
 
     void upload(const int8_t* src, size_t size, size_t offset, size_t total, size_t count) {
         if (matrices) throw std::runtime_error("A CUDA Q8 model is already resident");
@@ -431,8 +509,37 @@ public:
         project<Q8Op::Linear>(a,m,{view(w,true),b,y});
     }
 
+    template<Q8Op Op>
+    void encoder_projection(const float* x, const float* gain, int m, Q8Projection p,
+                            Q8Projection b = {}, Q8Projection c = {}) {
+        static_assert(Op == Q8Op::QKV || Op == Q8Op::GLU || Op == Q8Op::Residual);
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if (p.w.k == 768 && p.w.n % 256 == 0 && use_r4(m)) {
+            const auto a = pack_r4<Op != Q8Op::Residual>(x,gain,m);
+            launch_q8_r4<Op>(a,m,p,b,c);
+            check(cudaGetLastError(), "launch four-row CUDA Q8 encoder projection");
+            ++tiles;
+            return;
+        }
+#endif
+        const auto a = gain ? normalized(x,gain,m) : quantize(x,m,p.w.k,p.w.k);
+        project<Op>(a,m,p,b,c);
+    }
+
     void ffn(float* x, int m, const float* norm, const Tensor& gate, const Tensor& up,
              const float* gb, const float* ub, const Tensor& down, const float* db, float scale) {
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        if (use_r4(m)) {
+            const auto a = pack_r4<true>(x,norm,m);
+            Q8Rows4 hidden(workspace(1,m,2304));
+            launch_q8_r4<Q8Op::SwiGLU>(a,m,{view(gate,true),gb,nullptr},{view(up,true),ub,nullptr},{},hidden);
+            check(cudaGetLastError(), "launch four-row CUDA Q8 gate/up");
+            launch_q8_r4<Q8Op::Residual>(hidden,m,{view(down,true),db,x},{},{},{},scale);
+            check(cudaGetLastError(), "launch four-row CUDA Q8 down projection");
+            tiles += 2;
+            return;
+        }
+#endif
         const auto a = normalized(x, norm, m);
         const auto hidden = workspace(1, m, 2304);
         project<Q8Op::SwiGLU>(a, m, {view(gate,true),gb,nullptr}, {view(up,true),ub,nullptr}, {}, hidden);
@@ -458,3 +565,4 @@ public:
         }
     }
 };
+#endif  // NANO_Q8_KERNELS_ONLY

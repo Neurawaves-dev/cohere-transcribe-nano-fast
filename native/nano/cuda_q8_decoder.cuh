@@ -239,6 +239,9 @@ class Q8Decoder {
         const int chunks = std::max(1,bucket), cross_chunks = (active_frames+127)/128;
         const float scale = 1.f / std::sqrt(128.f);
         auto norm = [&](const float* gain) {
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+            if (engine.fast_norm(s->x,s->h,gain,stream)) return;
+#endif
             q8_decoder_norm<<<1,128,0,stream>>>(s->x,s->h,gain);
         };
         auto reduce = [&](int count) {
