@@ -1,0 +1,15 @@
+========= COMPUTE-SANITIZER
+resource arm=R4-rms regs=46 shared_bytes=96 local_bytes=0 active_blocks=5 warps=30
+resource arm=R4-quant regs=34 shared_bytes=0 local_bytes=0 active_blocks=5 warps=30
+resource arm=R4-SwiGLU regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=R4-GLU regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=R4-QKV regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=R4-residual regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=norm regs=32 shared_bytes=16 local_bytes=0 active_blocks=8 warps=32
+decoder_norm exact=128
+projection_mix frames=1 exact=1
+projection_mix frames=3 exact=1
+projection_mix frames=33 exact=1
+projection_mix frames=65 exact=1
+PASS exact SM75 packed projections and normalization
+========= ERROR SUMMARY: 0 errors

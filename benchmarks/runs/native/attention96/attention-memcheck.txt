@@ -1,0 +1,88 @@
+========= COMPUTE-SANITIZER
+gpu=NVIDIA GeForce GTX 1650 Ti sm=16 regs_per_sm=65536 shared_per_sm=65536 max_threads_per_sm=1024
+resource arm=plain regs=80 shared_bytes=16384 local_bytes=0 active_blocks=4 warps=24
+resource arm=online regs=72 shared_bytes=16768 local_bytes=0 active_blocks=3 warps=18
+resource arm=warp128 regs=31 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp256 regs=38 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp384 regs=42 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+case T=1 input=random
+lt T=1 stage=QK algo=13 workspace=0
+lt T=1 stage=AV algo=12 workspace=0
+backend T=1 gemm=Lt
+fp64_oracle T=1 max_abs=0
+probability T=1 max_sum_error=0
+dispatch T=1 warp=enabled
+quality T=1 arm=plain rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=online rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=warp rel_rms=0 max_abs=0 ref_max=3.0071878
+case T=17 input=random
+lt T=17 stage=QK algo=0 workspace=0
+lt T=17 stage=AV algo=0 workspace=0
+backend T=17 gemm=Lt
+fp64_oracle T=17 max_abs=9.8471898e-07
+probability T=17 max_sum_error=1.2293458e-07
+dispatch T=17 warp=enabled
+quality T=17 arm=plain rel_rms=0 max_abs=0 ref_max=1.8066815
+quality T=17 arm=online rel_rms=1.2571387e-07 max_abs=3.5762787e-07 ref_max=1.8066815
+quality T=17 arm=warp rel_rms=0 max_abs=0 ref_max=1.8066815
+case T=33 input=random
+lt T=33 stage=QK algo=0 workspace=0
+lt T=33 stage=AV algo=0 workspace=0
+backend T=33 gemm=Lt
+fp64_oracle T=33 max_abs=1.3968252e-06
+probability T=33 max_sum_error=1.4877878e-07
+dispatch T=33 warp=enabled
+quality T=33 arm=plain rel_rms=0 max_abs=0 ref_max=1.7165828
+quality T=33 arm=online rel_rms=1.628859e-07 max_abs=5.364418e-07 ref_max=1.7165828
+quality T=33 arm=warp rel_rms=0 max_abs=0 ref_max=1.7165828
+case T=65 input=random
+lt T=65 stage=QK algo=0 workspace=0
+lt T=65 stage=AV algo=0 workspace=0
+backend T=65 gemm=Lt
+fp64_oracle T=65 max_abs=3.2915783e-07
+probability T=65 max_sum_error=1.701701e-07
+dispatch T=65 warp=enabled
+quality T=65 arm=plain rel_rms=0 max_abs=0 ref_max=1.2890762
+quality T=65 arm=online rel_rms=2.2378187e-07 max_abs=1.0728836e-06 ref_max=1.2890762
+quality T=65 arm=warp rel_rms=0 max_abs=0 ref_max=1.2890762
+case T=97 input=random
+lt T=97 stage=QK algo=0 workspace=0
+lt T=97 stage=AV algo=0 workspace=0
+backend T=97 gemm=Lt
+fp64_oracle T=97 max_abs=2.4675286e-07
+probability T=97 max_sum_error=1.8678838e-07
+dispatch T=97 warp=enabled
+quality T=97 arm=plain rel_rms=0 max_abs=0 ref_max=1.0823478
+quality T=97 arm=online rel_rms=2.6605831e-07 max_abs=4.7683716e-07 ref_max=1.0823478
+quality T=97 arm=warp rel_rms=0 max_abs=0 ref_max=1.0823478
+case T=129 input=random
+lt T=129 stage=QK algo=0 workspace=0
+lt T=129 stage=AV algo=0 workspace=0
+backend T=129 gemm=Lt
+fp64_oracle T=129 max_abs=2.423768e-07
+probability T=129 max_sum_error=1.7340062e-07
+dispatch T=129 warp=enabled
+quality T=129 arm=plain rel_rms=0 max_abs=0 ref_max=0.7758469
+quality T=129 arm=online rel_rms=2.9854876e-07 max_abs=5.364418e-07 ref_max=0.7758469
+quality T=129 arm=warp rel_rms=0 max_abs=0 ref_max=0.7758469
+case T=257 input=random
+lt T=257 stage=QK algo=0 workspace=0
+lt T=257 stage=AV algo=0 workspace=0
+backend T=257 gemm=Lt
+fp64_oracle T=257 max_abs=8.6252733e-07
+probability T=257 max_sum_error=2.0934385e-07
+dispatch T=257 warp=enabled
+quality T=257 arm=plain rel_rms=0 max_abs=0 ref_max=0.55266833
+quality T=257 arm=online rel_rms=4.1638105e-07 max_abs=5.0663948e-07 ref_max=0.55266833
+quality T=257 arm=warp rel_rms=0 max_abs=0 ref_max=0.55266833
+case T=385 input=random
+lt T=385 stage=QK algo=0 workspace=0
+lt T=385 stage=AV algo=0 workspace=0
+backend T=385 gemm=Lt
+fp64_oracle T=385 max_abs=2.0792561e-07
+probability T=385 max_sum_error=1.9157233e-07
+dispatch T=385 warp=stock-long-row
+quality T=385 arm=plain rel_rms=0 max_abs=0 ref_max=0.52545881
+quality T=385 arm=online rel_rms=5.0777649e-07 max_abs=5.9604645e-07 ref_max=0.52545881
+PASS native-layout matched attention operator gates
+========= ERROR SUMMARY: 0 errors

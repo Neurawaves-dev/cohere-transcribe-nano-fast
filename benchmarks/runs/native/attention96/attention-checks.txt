@@ -1,0 +1,569 @@
+gpu=NVIDIA GeForce GTX 1650 Ti sm=16 regs_per_sm=65536 shared_per_sm=65536 max_threads_per_sm=1024
+resource arm=plain regs=80 shared_bytes=16384 local_bytes=0 active_blocks=4 warps=24
+resource arm=online regs=72 shared_bytes=16768 local_bytes=0 active_blocks=3 warps=18
+resource arm=warp128 regs=31 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp256 regs=38 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp384 regs=42 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+case T=1 input=random
+lt T=1 stage=QK algo=13 workspace=0
+lt T=1 stage=AV algo=12 workspace=0
+backend T=1 gemm=Lt
+fp64_oracle T=1 max_abs=0
+probability T=1 max_sum_error=0
+dispatch T=1 warp=enabled
+quality T=1 arm=plain rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=online rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=warp rel_rms=0 max_abs=0 ref_max=3.0071878
+case T=31 input=random
+lt T=31 stage=QK algo=0 workspace=0
+lt T=31 stage=AV algo=0 workspace=0
+backend T=31 gemm=Lt
+fp64_oracle T=31 max_abs=7.6310096e-07
+probability T=31 max_sum_error=1.4179386e-07
+dispatch T=31 warp=enabled
+quality T=31 arm=plain rel_rms=0 max_abs=0 ref_max=1.5271451
+quality T=31 arm=online rel_rms=1.611508e-07 max_abs=4.7683716e-07 ref_max=1.5271451
+quality T=31 arm=warp rel_rms=0 max_abs=0 ref_max=1.5271451
+case T=32 input=random
+lt T=32 stage=QK algo=0 workspace=0
+lt T=32 stage=AV algo=0 workspace=0
+backend T=32 gemm=Lt
+fp64_oracle T=32 max_abs=1.0222374e-06
+probability T=32 max_sum_error=1.9278377e-07
+dispatch T=32 warp=enabled
+quality T=32 arm=plain rel_rms=0 max_abs=0 ref_max=1.6355504
+quality T=32 arm=online rel_rms=1.6259665e-07 max_abs=4.7683716e-07 ref_max=1.6355504
+quality T=32 arm=warp rel_rms=0 max_abs=0 ref_max=1.6355504
+case T=33 input=random
+lt T=33 stage=QK algo=0 workspace=0
+lt T=33 stage=AV algo=0 workspace=0
+backend T=33 gemm=Lt
+fp64_oracle T=33 max_abs=1.3968252e-06
+probability T=33 max_sum_error=1.4877878e-07
+dispatch T=33 warp=enabled
+quality T=33 arm=plain rel_rms=0 max_abs=0 ref_max=1.7165828
+quality T=33 arm=online rel_rms=1.628859e-07 max_abs=5.364418e-07 ref_max=1.7165828
+quality T=33 arm=warp rel_rms=0 max_abs=0 ref_max=1.7165828
+case T=63 input=random
+lt T=63 stage=QK algo=0 workspace=0
+lt T=63 stage=AV algo=0 workspace=0
+backend T=63 gemm=Lt
+fp64_oracle T=63 max_abs=4.4398647e-07
+probability T=63 max_sum_error=1.5972182e-07
+dispatch T=63 warp=enabled
+quality T=63 arm=plain rel_rms=0 max_abs=0 ref_max=1.1136929
+quality T=63 arm=online rel_rms=2.1562631e-07 max_abs=4.7683716e-07 ref_max=1.1136929
+quality T=63 arm=warp rel_rms=0 max_abs=0 ref_max=1.1136929
+case T=64 input=random
+lt T=64 stage=QK algo=0 workspace=0
+lt T=64 stage=AV algo=0 workspace=0
+backend T=64 gemm=Lt
+fp64_oracle T=64 max_abs=7.0444372e-07
+probability T=64 max_sum_error=1.8888386e-07
+dispatch T=64 warp=enabled
+quality T=64 arm=plain rel_rms=0 max_abs=0 ref_max=1.0159132
+quality T=64 arm=online rel_rms=2.2052742e-07 max_abs=4.1723251e-07 ref_max=1.0159132
+quality T=64 arm=warp rel_rms=0 max_abs=0 ref_max=1.0159132
+case T=65 input=random
+lt T=65 stage=QK algo=0 workspace=0
+lt T=65 stage=AV algo=0 workspace=0
+backend T=65 gemm=Lt
+fp64_oracle T=65 max_abs=3.2915783e-07
+probability T=65 max_sum_error=1.701701e-07
+dispatch T=65 warp=enabled
+quality T=65 arm=plain rel_rms=0 max_abs=0 ref_max=1.2890762
+quality T=65 arm=online rel_rms=2.2378187e-07 max_abs=1.0728836e-06 ref_max=1.2890762
+quality T=65 arm=warp rel_rms=0 max_abs=0 ref_max=1.2890762
+case T=95 input=random
+lt T=95 stage=QK algo=0 workspace=0
+lt T=95 stage=AV algo=0 workspace=0
+backend T=95 gemm=Lt
+fp64_oracle T=95 max_abs=5.5769225e-07
+probability T=95 max_sum_error=1.6548438e-07
+dispatch T=95 warp=enabled
+quality T=95 arm=plain rel_rms=0 max_abs=0 ref_max=1.0697656
+quality T=95 arm=online rel_rms=2.6083476e-07 max_abs=4.7683716e-07 ref_max=1.0697656
+quality T=95 arm=warp rel_rms=0 max_abs=0 ref_max=1.0697656
+case T=96 input=random
+lt T=96 stage=QK algo=0 workspace=0
+lt T=96 stage=AV algo=0 workspace=0
+backend T=96 gemm=Lt
+fp64_oracle T=96 max_abs=5.3913019e-07
+probability T=96 max_sum_error=1.6309787e-07
+dispatch T=96 warp=enabled
+quality T=96 arm=plain rel_rms=0 max_abs=0 ref_max=0.91486931
+quality T=96 arm=online rel_rms=2.6051428e-07 max_abs=7.1525574e-07 ref_max=0.91486931
+quality T=96 arm=warp rel_rms=0 max_abs=0 ref_max=0.91486931
+case T=97 input=random
+lt T=97 stage=QK algo=0 workspace=0
+lt T=97 stage=AV algo=0 workspace=0
+backend T=97 gemm=Lt
+fp64_oracle T=97 max_abs=2.4675286e-07
+probability T=97 max_sum_error=1.8678838e-07
+dispatch T=97 warp=enabled
+quality T=97 arm=plain rel_rms=0 max_abs=0 ref_max=1.0823478
+quality T=97 arm=online rel_rms=2.6605831e-07 max_abs=4.7683716e-07 ref_max=1.0823478
+quality T=97 arm=warp rel_rms=0 max_abs=0 ref_max=1.0823478
+case T=125 input=random
+lt T=125 stage=QK algo=0 workspace=0
+lt T=125 stage=AV algo=0 workspace=0
+backend T=125 gemm=Lt
+fp64_oracle T=125 max_abs=3.3589793e-07
+probability T=125 max_sum_error=1.8475112e-07
+dispatch T=125 warp=enabled
+quality T=125 arm=plain rel_rms=0 max_abs=0 ref_max=0.90179837
+quality T=125 arm=online rel_rms=2.9674445e-07 max_abs=6.5565109e-07 ref_max=0.90179837
+quality T=125 arm=warp rel_rms=0 max_abs=0 ref_max=0.90179837
+case T=126 input=random
+lt T=126 stage=QK algo=0 workspace=0
+lt T=126 stage=AV algo=0 workspace=0
+backend T=126 gemm=Lt
+fp64_oracle T=126 max_abs=4.7542355e-07
+probability T=126 max_sum_error=1.770677e-07
+dispatch T=126 warp=enabled
+quality T=126 arm=plain rel_rms=0 max_abs=0 ref_max=1.1117313
+quality T=126 arm=online rel_rms=2.9506024e-07 max_abs=4.1723251e-07 ref_max=1.1117313
+quality T=126 arm=warp rel_rms=0 max_abs=0 ref_max=1.1117313
+case T=127 input=random
+lt T=127 stage=QK algo=0 workspace=0
+lt T=127 stage=AV algo=0 workspace=0
+backend T=127 gemm=Lt
+fp64_oracle T=127 max_abs=5.0657592e-07
+probability T=127 max_sum_error=2.0244624e-07
+dispatch T=127 warp=enabled
+quality T=127 arm=plain rel_rms=0 max_abs=0 ref_max=0.81396455
+quality T=127 arm=online rel_rms=3.0142337e-07 max_abs=4.7683716e-07 ref_max=0.81396455
+quality T=127 arm=warp rel_rms=0 max_abs=0 ref_max=0.81396455
+case T=128 input=random
+lt T=128 stage=QK algo=0 workspace=0
+lt T=128 stage=AV algo=0 workspace=0
+backend T=128 gemm=Lt
+fp64_oracle T=128 max_abs=6.2837593e-07
+probability T=128 max_sum_error=2.0873267e-07
+dispatch T=128 warp=enabled
+quality T=128 arm=plain rel_rms=0 max_abs=0 ref_max=0.94841731
+quality T=128 arm=online rel_rms=2.9844811e-07 max_abs=5.364418e-07 ref_max=0.94841731
+quality T=128 arm=warp rel_rms=0 max_abs=0 ref_max=0.94841731
+case T=129 input=random
+lt T=129 stage=QK algo=0 workspace=0
+lt T=129 stage=AV algo=0 workspace=0
+backend T=129 gemm=Lt
+fp64_oracle T=129 max_abs=2.423768e-07
+probability T=129 max_sum_error=1.7340062e-07
+dispatch T=129 warp=enabled
+quality T=129 arm=plain rel_rms=0 max_abs=0 ref_max=0.7758469
+quality T=129 arm=online rel_rms=2.9854876e-07 max_abs=5.364418e-07 ref_max=0.7758469
+quality T=129 arm=warp rel_rms=0 max_abs=0 ref_max=0.7758469
+case T=255 input=random
+lt T=255 stage=QK algo=0 workspace=0
+lt T=255 stage=AV algo=0 workspace=0
+backend T=255 gemm=Lt
+fp64_oracle T=255 max_abs=2.202944e-07
+probability T=255 max_sum_error=1.7746061e-07
+dispatch T=255 warp=enabled
+quality T=255 arm=plain rel_rms=0 max_abs=0 ref_max=0.58616954
+quality T=255 arm=online rel_rms=4.1823419e-07 max_abs=4.7683716e-07 ref_max=0.58616954
+quality T=255 arm=warp rel_rms=0 max_abs=0 ref_max=0.58616954
+case T=256 input=random
+lt T=256 stage=QK algo=0 workspace=0
+lt T=256 stage=AV algo=0 workspace=0
+backend T=256 gemm=Lt
+fp64_oracle T=256 max_abs=2.4360193e-07
+probability T=256 max_sum_error=1.9435538e-07
+dispatch T=256 warp=enabled
+quality T=256 arm=plain rel_rms=0 max_abs=0 ref_max=0.92502803
+quality T=256 arm=online rel_rms=4.1875236e-07 max_abs=7.1525574e-07 ref_max=0.92502803
+quality T=256 arm=warp rel_rms=0 max_abs=0 ref_max=0.92502803
+case T=257 input=random
+lt T=257 stage=QK algo=0 workspace=0
+lt T=257 stage=AV algo=0 workspace=0
+backend T=257 gemm=Lt
+fp64_oracle T=257 max_abs=8.6252733e-07
+probability T=257 max_sum_error=2.0934385e-07
+dispatch T=257 warp=enabled
+quality T=257 arm=plain rel_rms=0 max_abs=0 ref_max=0.55266833
+quality T=257 arm=online rel_rms=4.1638105e-07 max_abs=5.0663948e-07 ref_max=0.55266833
+quality T=257 arm=warp rel_rms=0 max_abs=0 ref_max=0.55266833
+case T=313 input=random
+lt T=313 stage=QK algo=0 workspace=0
+lt T=313 stage=AV algo=0 workspace=0
+backend T=313 gemm=Lt
+fp64_oracle T=313 max_abs=5.1488736e-07
+probability T=313 max_sum_error=1.9783329e-07
+dispatch T=313 warp=enabled
+quality T=313 arm=plain rel_rms=0 max_abs=0 ref_max=0.71543831
+quality T=313 arm=online rel_rms=4.5920457e-07 max_abs=5.9604645e-07 ref_max=0.71543831
+quality T=313 arm=warp rel_rms=0 max_abs=0 ref_max=0.71543831
+case T=321 input=random
+lt T=321 stage=QK algo=0 workspace=0
+lt T=321 stage=AV algo=0 workspace=0
+backend T=321 gemm=Lt
+fp64_oracle T=321 max_abs=4.1235539e-07
+probability T=321 max_sum_error=1.9012077e-07
+dispatch T=321 warp=enabled
+quality T=321 arm=plain rel_rms=0 max_abs=0 ref_max=0.60958952
+quality T=321 arm=online rel_rms=4.6706232e-07 max_abs=5.364418e-07 ref_max=0.60958952
+quality T=321 arm=warp rel_rms=0 max_abs=0 ref_max=0.60958952
+case T=384 input=random
+lt T=384 stage=QK algo=0 workspace=0
+lt T=384 stage=AV algo=0 workspace=0
+backend T=384 gemm=Lt
+fp64_oracle T=384 max_abs=4.1456161e-07
+probability T=384 max_sum_error=2.1606684e-07
+dispatch T=384 warp=enabled
+quality T=384 arm=plain rel_rms=0 max_abs=0 ref_max=0.48963588
+quality T=384 arm=online rel_rms=5.079737e-07 max_abs=5.364418e-07 ref_max=0.48963588
+quality T=384 arm=warp rel_rms=0 max_abs=0 ref_max=0.48963588
+case T=385 input=random
+lt T=385 stage=QK algo=0 workspace=0
+lt T=385 stage=AV algo=0 workspace=0
+backend T=385 gemm=Lt
+fp64_oracle T=385 max_abs=2.0792561e-07
+probability T=385 max_sum_error=1.9157233e-07
+dispatch T=385 warp=stock-long-row
+quality T=385 arm=plain rel_rms=0 max_abs=0 ref_max=0.52545881
+quality T=385 arm=online rel_rms=5.0777649e-07 max_abs=5.9604645e-07 ref_max=0.52545881
+case T=438 input=random
+lt T=438 stage=QK algo=0 workspace=0
+lt T=438 stage=AV algo=0 workspace=0
+backend T=438 gemm=Lt
+fp64_oracle T=438 max_abs=2.2404074e-07
+probability T=438 max_sum_error=2.028537e-07
+dispatch T=438 warp=stock-long-row
+quality T=438 arm=plain rel_rms=0 max_abs=0 ref_max=0.54219675
+quality T=438 arm=online rel_rms=5.3908497e-07 max_abs=5.2154064e-07 ref_max=0.54219675
+case T=512 input=random
+lt T=512 stage=QK algo=0 workspace=0
+lt T=512 stage=AV algo=0 workspace=0
+backend T=512 gemm=Lt
+fp64_oracle T=512 max_abs=1.8322261e-07
+probability T=512 max_sum_error=2.0321022e-07
+dispatch T=512 warp=stock-long-row
+quality T=512 arm=plain rel_rms=0 max_abs=0 ref_max=0.5721609
+quality T=512 arm=online rel_rms=5.8406961e-07 max_abs=5.6624413e-07 ref_max=0.5721609
+case T=626 input=random
+lt T=626 stage=QK algo=0 workspace=0
+lt T=626 stage=AV algo=0 workspace=0
+backend T=626 gemm=Lt
+fp64_oracle T=626 max_abs=2.2696414e-07
+probability T=626 max_sum_error=2.0810876e-07
+dispatch T=626 warp=stock-long-row
+quality T=626 arm=plain rel_rms=0 max_abs=0 ref_max=0.6929065
+quality T=626 arm=online rel_rms=6.390261e-07 max_abs=6.5565109e-07 ref_max=0.6929065
+case T=1 input=uniform
+lt T=1 stage=QK algo=13 workspace=0
+lt T=1 stage=AV algo=12 workspace=0
+backend T=1 gemm=Lt
+fp64_oracle T=1 max_abs=0
+probability T=1 max_sum_error=0
+dispatch T=1 warp=enabled
+quality T=1 arm=plain rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=online rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=warp rel_rms=0 max_abs=0 ref_max=3.0071878
+case T=1 input=constant
+lt T=1 stage=QK algo=13 workspace=0
+lt T=1 stage=AV algo=12 workspace=0
+backend T=1 gemm=Lt
+fp64_oracle T=1 max_abs=0
+probability T=1 max_sum_error=0
+dispatch T=1 warp=enabled
+quality T=1 arm=plain rel_rms=0 max_abs=0 ref_max=0.875
+quality T=1 arm=online rel_rms=0 max_abs=0 ref_max=0.875
+quality T=1 arm=warp rel_rms=0 max_abs=0 ref_max=0.875
+case T=1 input=large
+lt T=1 stage=QK algo=13 workspace=0
+lt T=1 stage=AV algo=12 workspace=0
+backend T=1 gemm=Lt
+fp64_oracle T=1 max_abs=0
+probability T=1 max_sum_error=0
+dispatch T=1 warp=enabled
+quality T=1 arm=plain rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=online rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=warp rel_rms=0 max_abs=0 ref_max=3.0071878
+case T=1 input=last
+lt T=1 stage=QK algo=13 workspace=0
+lt T=1 stage=AV algo=12 workspace=0
+backend T=1 gemm=Lt
+fp64_oracle T=1 max_abs=0
+probability T=1 max_sum_error=0
+dispatch T=1 warp=enabled
+quality T=1 arm=plain rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=online rel_rms=0 max_abs=0 ref_max=3.0071878
+quality T=1 arm=warp rel_rms=0 max_abs=0 ref_max=3.0071878
+case T=33 input=uniform
+lt T=33 stage=QK algo=0 workspace=0
+lt T=33 stage=AV algo=0 workspace=0
+backend T=33 gemm=Lt
+fp64_oracle T=33 max_abs=1.1774175e-07
+probability T=33 max_sum_error=2.9802322e-08
+dispatch T=33 warp=enabled
+quality T=33 arm=plain rel_rms=0 max_abs=0 ref_max=0.53639168
+quality T=33 arm=online rel_rms=1.5638458e-07 max_abs=1.4901161e-07 ref_max=0.53639168
+quality T=33 arm=warp rel_rms=0 max_abs=0 ref_max=0.53639168
+case T=33 input=constant
+lt T=33 stage=QK algo=0 workspace=0
+lt T=33 stage=AV algo=0 workspace=0
+backend T=33 gemm=Lt
+fp64_oracle T=33 max_abs=2.3841858e-07
+probability T=33 max_sum_error=1.4877878e-07
+dispatch T=33 warp=enabled
+quality T=33 arm=plain rel_rms=0 max_abs=0 ref_max=0.87500018
+quality T=33 arm=online rel_rms=1.3604553e-07 max_abs=3.5762787e-07 ref_max=0.87500018
+quality T=33 arm=warp rel_rms=0 max_abs=0 ref_max=0.87500018
+case T=33 input=large
+lt T=33 stage=QK algo=0 workspace=0
+lt T=33 stage=AV algo=0 workspace=0
+backend T=33 gemm=Lt
+fp64_oracle T=33 max_abs=1.387638e-05
+probability T=33 max_sum_error=2.0885153e-07
+dispatch T=33 warp=enabled
+quality T=33 arm=plain rel_rms=0 max_abs=0 ref_max=4.7973814
+quality T=33 arm=online rel_rms=8.2059268e-08 max_abs=7.1525574e-07 ref_max=4.7973814
+quality T=33 arm=warp rel_rms=0 max_abs=0 ref_max=4.7973814
+case T=33 input=last
+lt T=33 stage=QK algo=0 workspace=0
+lt T=33 stage=AV algo=0 workspace=0
+backend T=33 gemm=Lt
+fp64_oracle T=33 max_abs=0
+probability T=33 max_sum_error=0
+dispatch T=33 warp=enabled
+quality T=33 arm=plain rel_rms=0 max_abs=0 ref_max=3.4370382
+quality T=33 arm=online rel_rms=0 max_abs=0 ref_max=3.4370382
+quality T=33 arm=warp rel_rms=0 max_abs=0 ref_max=3.4370382
+case T=97 input=uniform
+lt T=97 stage=QK algo=0 workspace=0
+lt T=97 stage=AV algo=0 workspace=0
+backend T=97 gemm=Lt
+fp64_oracle T=97 max_abs=1.0705754e-07
+probability T=97 max_sum_error=3.0733645e-08
+dispatch T=97 warp=enabled
+quality T=97 arm=plain rel_rms=0 max_abs=0 ref_max=0.35841277
+quality T=97 arm=online rel_rms=2.4581875e-07 max_abs=1.4901161e-07 ref_max=0.35841277
+quality T=97 arm=warp rel_rms=0 max_abs=0 ref_max=0.35841277
+case T=97 input=constant
+lt T=97 stage=QK algo=0 workspace=0
+lt T=97 stage=AV algo=0 workspace=0
+backend T=97 gemm=Lt
+fp64_oracle T=97 max_abs=2.3841858e-07
+probability T=97 max_sum_error=1.8678838e-07
+dispatch T=97 warp=enabled
+quality T=97 arm=plain rel_rms=0 max_abs=0 ref_max=0.8750003
+quality T=97 arm=online rel_rms=2.1011528e-07 max_abs=5.364418e-07 ref_max=0.8750003
+quality T=97 arm=warp rel_rms=0 max_abs=0 ref_max=0.8750003
+case T=97 input=large
+lt T=97 stage=QK algo=0 workspace=0
+lt T=97 stage=AV algo=0 workspace=0
+backend T=97 gemm=Lt
+fp64_oracle T=97 max_abs=8.8497566e-06
+probability T=97 max_sum_error=2.0035186e-07
+dispatch T=97 warp=enabled
+quality T=97 arm=plain rel_rms=0 max_abs=0 ref_max=4.6193357
+quality T=97 arm=online rel_rms=1.2799338e-07 max_abs=1.4305115e-06 ref_max=4.6193357
+quality T=97 arm=warp rel_rms=0 max_abs=0 ref_max=4.6193357
+case T=97 input=last
+lt T=97 stage=QK algo=0 workspace=0
+lt T=97 stage=AV algo=0 workspace=0
+backend T=97 gemm=Lt
+fp64_oracle T=97 max_abs=0
+probability T=97 max_sum_error=0
+dispatch T=97 warp=enabled
+quality T=97 arm=plain rel_rms=0 max_abs=0 ref_max=2.7526777
+quality T=97 arm=online rel_rms=0 max_abs=0 ref_max=2.7526777
+quality T=97 arm=warp rel_rms=0 max_abs=0 ref_max=2.7526777
+case T=129 input=uniform
+lt T=129 stage=QK algo=0 workspace=0
+lt T=129 stage=AV algo=0 workspace=0
+backend T=129 gemm=Lt
+fp64_oracle T=129 max_abs=8.6750171e-08
+probability T=129 max_sum_error=3.7252903e-09
+dispatch T=129 warp=enabled
+quality T=129 arm=plain rel_rms=0 max_abs=0 ref_max=0.32284951
+quality T=129 arm=online rel_rms=2.7534217e-07 max_abs=1.6391277e-07 ref_max=0.32284951
+quality T=129 arm=warp rel_rms=0 max_abs=0 ref_max=0.32284951
+case T=129 input=constant
+lt T=129 stage=QK algo=0 workspace=0
+lt T=129 stage=AV algo=0 workspace=0
+backend T=129 gemm=Lt
+fp64_oracle T=129 max_abs=4.1723251e-07
+probability T=129 max_sum_error=1.7340062e-07
+dispatch T=129 warp=enabled
+quality T=129 arm=plain rel_rms=0 max_abs=0 ref_max=0.87500042
+quality T=129 arm=online rel_rms=2.4325409e-07 max_abs=7.1525574e-07 ref_max=0.87500042
+quality T=129 arm=warp rel_rms=0 max_abs=0 ref_max=0.87500042
+case T=129 input=large
+lt T=129 stage=QK algo=0 workspace=0
+lt T=129 stage=AV algo=0 workspace=0
+backend T=129 gemm=Lt
+fp64_oracle T=129 max_abs=7.8216108e-06
+probability T=129 max_sum_error=2.5866236e-07
+dispatch T=129 warp=enabled
+quality T=129 arm=plain rel_rms=0 max_abs=0 ref_max=3.898315
+quality T=129 arm=online rel_rms=1.2797086e-07 max_abs=1.1920929e-06 ref_max=3.898315
+quality T=129 arm=warp rel_rms=0 max_abs=0 ref_max=3.898315
+case T=129 input=last
+lt T=129 stage=QK algo=0 workspace=0
+lt T=129 stage=AV algo=0 workspace=0
+backend T=129 gemm=Lt
+fp64_oracle T=129 max_abs=0
+probability T=129 max_sum_error=0
+dispatch T=129 warp=enabled
+quality T=129 arm=plain rel_rms=0 max_abs=0 ref_max=4.2181864
+quality T=129 arm=online rel_rms=0 max_abs=0 ref_max=4.2181864
+quality T=129 arm=warp rel_rms=0 max_abs=0 ref_max=4.2181864
+case T=256 input=uniform
+lt T=256 stage=QK algo=0 workspace=0
+lt T=256 stage=AV algo=0 workspace=0
+backend T=256 gemm=Lt
+fp64_oracle T=256 max_abs=9.4252755e-08
+probability T=256 max_sum_error=0
+dispatch T=256 warp=enabled
+quality T=256 arm=plain rel_rms=0 max_abs=0 ref_max=0.18066415
+quality T=256 arm=online rel_rms=0 max_abs=0 ref_max=0.18066415
+quality T=256 arm=warp rel_rms=0 max_abs=0 ref_max=0.18066415
+case T=256 input=constant
+lt T=256 stage=QK algo=0 workspace=0
+lt T=256 stage=AV algo=0 workspace=0
+backend T=256 gemm=Lt
+fp64_oracle T=256 max_abs=3.5762787e-07
+probability T=256 max_sum_error=1.9435538e-07
+dispatch T=256 warp=enabled
+quality T=256 arm=plain rel_rms=0 max_abs=0 ref_max=0.8750006
+quality T=256 arm=online rel_rms=3.4308352e-07 max_abs=1.2516975e-06 ref_max=0.8750006
+quality T=256 arm=warp rel_rms=0 max_abs=0 ref_max=0.8750006
+case T=256 input=large
+lt T=256 stage=QK algo=0 workspace=0
+lt T=256 stage=AV algo=0 workspace=0
+backend T=256 gemm=Lt
+fp64_oracle T=256 max_abs=1.1649744e-05
+probability T=256 max_sum_error=2.3997428e-07
+dispatch T=256 warp=enabled
+quality T=256 arm=plain rel_rms=0 max_abs=0 ref_max=4.4331851
+quality T=256 arm=online rel_rms=1.4872644e-07 max_abs=1.6689301e-06 ref_max=4.4331851
+quality T=256 arm=warp rel_rms=0 max_abs=0 ref_max=4.4331851
+case T=256 input=last
+lt T=256 stage=QK algo=0 workspace=0
+lt T=256 stage=AV algo=0 workspace=0
+backend T=256 gemm=Lt
+fp64_oracle T=256 max_abs=0
+probability T=256 max_sum_error=0
+dispatch T=256 warp=enabled
+quality T=256 arm=plain rel_rms=0 max_abs=0 ref_max=3.0256944
+quality T=256 arm=online rel_rms=0 max_abs=0 ref_max=3.0256944
+quality T=256 arm=warp rel_rms=0 max_abs=0 ref_max=3.0256944
+case T=313 input=uniform
+lt T=313 stage=QK algo=0 workspace=0
+lt T=313 stage=AV algo=0 workspace=0
+backend T=313 gemm=Lt
+fp64_oracle T=313 max_abs=1.144887e-07
+probability T=313 max_sum_error=1.7695129e-08
+dispatch T=313 warp=enabled
+quality T=313 arm=plain rel_rms=0 max_abs=0 ref_max=0.26405713
+quality T=313 arm=online rel_rms=4.4695789e-07 max_abs=1.1920929e-07 ref_max=0.26405713
+quality T=313 arm=warp rel_rms=0 max_abs=0 ref_max=0.26405713
+case T=313 input=constant
+lt T=313 stage=QK algo=0 workspace=0
+lt T=313 stage=AV algo=0 workspace=0
+backend T=313 gemm=Lt
+fp64_oracle T=313 max_abs=4.1723251e-07
+probability T=313 max_sum_error=1.9783329e-07
+dispatch T=313 warp=enabled
+quality T=313 arm=plain rel_rms=0 max_abs=0 ref_max=0.87500083
+quality T=313 arm=online rel_rms=3.7011181e-07 max_abs=1.1920929e-06 ref_max=0.87500083
+quality T=313 arm=warp rel_rms=0 max_abs=0 ref_max=0.87500083
+case T=313 input=large
+lt T=313 stage=QK algo=0 workspace=0
+lt T=313 stage=AV algo=0 workspace=0
+backend T=313 gemm=Lt
+fp64_oracle T=313 max_abs=7.6163034e-06
+probability T=313 max_sum_error=2.3758248e-07
+dispatch T=313 warp=enabled
+quality T=313 arm=plain rel_rms=0 max_abs=0 ref_max=4.5301952
+quality T=313 arm=online rel_rms=1.5071426e-07 max_abs=1.9073486e-06 ref_max=4.5301952
+quality T=313 arm=warp rel_rms=0 max_abs=0 ref_max=4.5301952
+case T=313 input=last
+lt T=313 stage=QK algo=0 workspace=0
+lt T=313 stage=AV algo=0 workspace=0
+backend T=313 gemm=Lt
+fp64_oracle T=313 max_abs=0
+probability T=313 max_sum_error=0
+dispatch T=313 warp=enabled
+quality T=313 arm=plain rel_rms=0 max_abs=0 ref_max=3.477412
+quality T=313 arm=online rel_rms=0 max_abs=0 ref_max=3.477412
+quality T=313 arm=warp rel_rms=0 max_abs=0 ref_max=3.477412
+case T=384 input=uniform
+lt T=384 stage=QK algo=0 workspace=0
+lt T=384 stage=AV algo=0 workspace=0
+backend T=384 gemm=Lt
+fp64_oracle T=384 max_abs=8.1728407e-08
+probability T=384 max_sum_error=2.9802322e-08
+dispatch T=384 warp=enabled
+quality T=384 arm=plain rel_rms=0 max_abs=0 ref_max=0.1847474
+quality T=384 arm=online rel_rms=4.9593197e-07 max_abs=1.2665987e-07 ref_max=0.1847474
+quality T=384 arm=warp rel_rms=0 max_abs=0 ref_max=0.1847474
+case T=384 input=constant
+lt T=384 stage=QK algo=0 workspace=0
+lt T=384 stage=AV algo=0 workspace=0
+backend T=384 gemm=Lt
+fp64_oracle T=384 max_abs=5.9604645e-07
+probability T=384 max_sum_error=2.1606684e-07
+dispatch T=384 warp=enabled
+quality T=384 arm=plain rel_rms=0 max_abs=0 ref_max=0.87500077
+quality T=384 arm=online rel_rms=4.0688594e-07 max_abs=1.3113022e-06 ref_max=0.87500077
+quality T=384 arm=warp rel_rms=0 max_abs=0 ref_max=0.87500077
+case T=384 input=large
+lt T=384 stage=QK algo=0 workspace=0
+lt T=384 stage=AV algo=0 workspace=0
+backend T=384 gemm=Lt
+fp64_oracle T=384 max_abs=1.5966753e-05
+probability T=384 max_sum_error=2.9485387e-07
+dispatch T=384 warp=enabled
+quality T=384 arm=plain rel_rms=0 max_abs=0 ref_max=4.2657247
+quality T=384 arm=online rel_rms=1.5661471e-07 max_abs=1.7881393e-06 ref_max=4.2657247
+quality T=384 arm=warp rel_rms=0 max_abs=0 ref_max=4.2657247
+case T=384 input=last
+lt T=384 stage=QK algo=0 workspace=0
+lt T=384 stage=AV algo=0 workspace=0
+backend T=384 gemm=Lt
+fp64_oracle T=384 max_abs=0
+probability T=384 max_sum_error=0
+dispatch T=384 warp=enabled
+quality T=384 arm=plain rel_rms=0 max_abs=0 ref_max=3.959271
+quality T=384 arm=online rel_rms=0 max_abs=0 ref_max=3.959271
+quality T=384 arm=warp rel_rms=0 max_abs=0 ref_max=3.959271
+case T=438 input=uniform
+lt T=438 stage=QK algo=0 workspace=0
+lt T=438 stage=AV algo=0 workspace=0
+backend T=438 gemm=Lt
+fp64_oracle T=438 max_abs=1.0008654e-07
+probability T=438 max_sum_error=4.1443855e-08
+dispatch T=438 warp=stock-long-row
+quality T=438 arm=plain rel_rms=0 max_abs=0 ref_max=0.15797384
+quality T=438 arm=online rel_rms=5.2503025e-07 max_abs=1.0617077e-07 ref_max=0.15797384
+case T=438 input=constant
+lt T=438 stage=QK algo=0 workspace=0
+lt T=438 stage=AV algo=0 workspace=0
+backend T=438 gemm=Lt
+fp64_oracle T=438 max_abs=5.364418e-07
+probability T=438 max_sum_error=2.028537e-07
+dispatch T=438 warp=stock-long-row
+quality T=438 arm=plain rel_rms=0 max_abs=0 ref_max=0.87500101
+quality T=438 arm=online rel_rms=4.2493486e-07 max_abs=1.3113022e-06 ref_max=0.87500101
+case T=438 input=large
+lt T=438 stage=QK algo=0 workspace=0
+lt T=438 stage=AV algo=0 workspace=0
+backend T=438 gemm=Lt
+fp64_oracle T=438 max_abs=8.2624925e-06
+probability T=438 max_sum_error=2.7538839e-07
+dispatch T=438 warp=stock-long-row
+quality T=438 arm=plain rel_rms=0 max_abs=0 ref_max=4.5337701
+quality T=438 arm=online rel_rms=1.6140508e-07 max_abs=1.6689301e-06 ref_max=4.5337701
+case T=438 input=last
+lt T=438 stage=QK algo=0 workspace=0
+lt T=438 stage=AV algo=0 workspace=0
+backend T=438 gemm=Lt
+fp64_oracle T=438 max_abs=0
+probability T=438 max_sum_error=0
+dispatch T=438 warp=stock-long-row
+quality T=438 arm=plain rel_rms=0 max_abs=0 ref_max=3.2225242
+quality T=438 arm=online rel_rms=0 max_abs=0 ref_max=3.2225242
+PASS native-layout matched attention operator gates

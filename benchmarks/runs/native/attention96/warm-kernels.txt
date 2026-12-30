@@ -1,0 +1,34 @@
+n, sum_ms, median_us, kernel and grid
+ 144   62.909  436.194 q8_tile op=2 72 6 1 256
+ 288   46.273  156.070 q8_tile op=1 12 6 1 256
+ 837   34.945   41.698 q8_matvecILNS0_4Q8MVE3ELi1024ELb1 1536 1 1 128
+ 198   19.635   99.172 q8_matvecILNS0_4Q8MVE0ELi1024ELb1 4096 1 1 128
+ 837   17.628   21.057 q8_matvecILNS0_4Q8MVE1ELi3072ELb0 256 1 1 128
+  27   16.306  506.517 volta_sgemm_32x128_tn 8 21 1 256
+  72   14.864  206.168 q8_tile op=4 12 6 3 256
+1674   14.811    8.864 q8_matvecILNS0_4Q8MVE1ELi1024ELb0 256 1 1 128
+ 837   13.978   16.704 q8_matvecILNS0_4Q8MVE2ELi1024ELb1 512 1 1 128
+  72   10.853  150.966 q8_tile op=3 24 6 1 256
+2724   10.783    3.936 q8_decoder_normEPKfPfS2_ 1 1 1 128
+ 837   10.449   12.480 q8_cross128ILi3 24 1 1 512
+  72    9.207  127.845 volta_sgemm_32x128_tn 11 3 8 256
+  12    8.981  750.928 boundary_gelu_checkedEPfPKfPi 2568 1 1 256
+  72    8.135  112.900 volta_sgemm_64x64_nn 2 6 8 64
+ 837    7.666    9.153 q8_matvecILNS0_4Q8MVE0ELi1024ELb1 256 1 1 128
+ 837    6.579    7.616 attn_fused2_kernelILi2ELb1 8 1 1 256
+   3    4.494 1472.573 volta_sgemm_32x128_tn 8 161 1 256
+   3    3.736 1223.635 q8_frontend_pairEPKfS2_S2_S2_S2_Pfi 8 161 8 256
+  72    3.670   51.074 softmax_rows_batched_onlineEPfi 2568 1 1 128
+  12    3.009  248.842 q8_tile op=5 16 6 2 256
+ 291    2.798    9.633 q8_rms768EPK6float4S3_NS0_6Q8RowsE 321 1 1 192
+  72    2.095   29.153 q8_qk96EPfS1_PKfS3_S3_S3_ 642 2 1 128
+ 837    1.883    2.240 attn_fused2_reduceEPKfS2_S2_Pfiii 8 1 1 128
+  12    1.880  156.791 boundary_patches5EPKfPfiii 5 2568 1 256
+ 852    1.865    2.176 decoder_cache_writeEPKfS2_PfS3_S2_S2_S2_ifPKi 4 1 1 128
+  12    1.609  134.582 boundary_partialILb1 2568 1 1 256
+  12    1.320  110.293 boundary_partialILb0 2568 1 1 256
+   3    1.269  415.825 q8_tile op=0 12 6 1 256
+  72    1.246   17.345 q8_depthwise9EPKfNS0_6Q8RowsES2_S2_S2_S2_S2_S2_i 6 81 1 128
+   3    1.162  381.040 volta_sgemm_32x128_tn 8 41 1 256
+   3    0.764  253.067 q8_bias_silu256EPfPKf 20544 1 1 256
+sum_ms 353.481659

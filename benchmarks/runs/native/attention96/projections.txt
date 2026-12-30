@@ -1,0 +1,179 @@
+resource arm=R4-rms regs=46 shared_bytes=96 local_bytes=0 active_blocks=5 warps=30
+resource arm=R4-quant regs=34 shared_bytes=0 local_bytes=0 active_blocks=5 warps=30
+resource arm=R4-SwiGLU regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=R4-GLU regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=R4-QKV regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=R4-residual regs=80 shared_bytes=8704 local_bytes=0 active_blocks=3 warps=24
+resource arm=norm regs=32 shared_bytes=16 local_bytes=0 active_blocks=8 warps=32
+decoder_norm exact=128
+projection_mix frames=31 exact=1
+time T=31 arm=stock rep=0 gpu_us=382.17120 host_us=382.64515
+time T=31 arm=r4 rep=0 gpu_us=358.91840 host_us=359.22995
+time T=31 arm=r4 rep=1 gpu_us=361.69920 host_us=362.04440
+time T=31 arm=stock rep=1 gpu_us=388.68320 host_us=389.14215
+time T=31 arm=stock rep=2 gpu_us=388.12001 host_us=389.00680
+time T=31 arm=r4 rep=2 gpu_us=367.54079 host_us=367.97160
+time T=31 arm=r4 rep=3 gpu_us=367.85760 host_us=368.84010
+time T=31 arm=stock rep=3 gpu_us=395.22719 host_us=395.52380
+time T=31 arm=stock rep=4 gpu_us=400.50721 host_us=402.12860
+time T=31 arm=r4 rep=4 gpu_us=371.08800 host_us=371.33635
+time T=31 arm=r4 rep=5 gpu_us=369.62881 host_us=370.01510
+time T=31 arm=stock rep=5 gpu_us=394.34240 host_us=394.65060
+time T=31 arm=stock rep=6 gpu_us=397.27199 host_us=397.60265
+time T=31 arm=r4 rep=6 gpu_us=375.74880 host_us=376.09680
+time T=31 arm=r4 rep=7 gpu_us=373.03360 host_us=373.46635
+time T=31 arm=stock rep=7 gpu_us=395.02721 host_us=395.33545
+projection_mix frames=65 exact=1
+time T=65 arm=stock rep=0 gpu_us=563.01918 host_us=563.44560
+time T=65 arm=r4 rep=0 gpu_us=596.54880 host_us=596.96050
+time T=65 arm=r4 rep=1 gpu_us=597.40958 host_us=597.76360
+time T=65 arm=stock rep=1 gpu_us=576.00002 host_us=576.48180
+time T=65 arm=stock rep=2 gpu_us=586.03520 host_us=586.57365
+time T=65 arm=r4 rep=2 gpu_us=631.02398 host_us=631.44980
+time T=65 arm=r4 rep=3 gpu_us=634.98240 host_us=635.32770
+time T=65 arm=stock rep=3 gpu_us=597.82238 host_us=598.14820
+time T=65 arm=stock rep=4 gpu_us=600.12641 host_us=600.41815
+time T=65 arm=r4 rep=4 gpu_us=640.51042 host_us=668.43185
+time T=65 arm=r4 rep=5 gpu_us=640.81922 host_us=641.19200
+time T=65 arm=stock rep=5 gpu_us=600.03681 host_us=600.44770
+time T=65 arm=stock rep=6 gpu_us=600.20962 host_us=600.74010
+time T=65 arm=r4 rep=6 gpu_us=640.18078 host_us=640.56280
+time T=65 arm=r4 rep=7 gpu_us=637.64482 host_us=638.06860
+time T=65 arm=stock rep=7 gpu_us=597.19682 host_us=597.63670
+projection_mix frames=126 exact=1
+time T=126 arm=stock rep=0 gpu_us=711.78241 host_us=712.15445
+time T=126 arm=r4 rep=0 gpu_us=635.48160 host_us=635.89795
+time T=126 arm=r4 rep=1 gpu_us=650.76642 host_us=651.17815
+time T=126 arm=stock rep=1 gpu_us=740.71202 host_us=741.11575
+time T=126 arm=stock rep=2 gpu_us=759.80959 host_us=760.25395
+time T=126 arm=r4 rep=2 gpu_us=686.18240 host_us=686.58990
+time T=126 arm=r4 rep=3 gpu_us=690.48319 host_us=690.94760
+time T=126 arm=stock rep=3 gpu_us=772.69602 host_us=773.17325
+time T=126 arm=stock rep=4 gpu_us=773.28959 host_us=773.65435
+time T=126 arm=r4 rep=4 gpu_us=690.36160 host_us=690.89990
+time T=126 arm=r4 rep=5 gpu_us=690.77282 host_us=691.91385
+time T=126 arm=stock rep=5 gpu_us=768.79840 host_us=769.25690
+time T=126 arm=stock rep=6 gpu_us=766.44158 host_us=766.80795
+time T=126 arm=r4 rep=6 gpu_us=684.03521 host_us=684.38450
+time T=126 arm=r4 rep=7 gpu_us=683.68001 host_us=684.00450
+time T=126 arm=stock rep=7 gpu_us=766.45598 host_us=766.86550
+projection_mix frames=129 exact=1
+time T=129 arm=stock rep=0 gpu_us=939.51836 host_us=940.03235
+time T=129 arm=r4 rep=0 gpu_us=935.84318 host_us=936.24635
+time T=129 arm=r4 rep=1 gpu_us=935.51836 host_us=935.93035
+time T=129 arm=stock rep=1 gpu_us=901.32484 host_us=901.71490
+time T=129 arm=stock rep=2 gpu_us=912.58078 host_us=912.97335
+time T=129 arm=r4 rep=2 gpu_us=963.98239 host_us=964.36280
+time T=129 arm=r4 rep=3 gpu_us=968.59360 host_us=969.05265
+time T=129 arm=stock rep=3 gpu_us=923.62556 host_us=923.93430
+time T=129 arm=stock rep=4 gpu_us=923.54879 host_us=923.89785
+time T=129 arm=r4 rep=4 gpu_us=969.53764 host_us=969.96585
+time T=129 arm=r4 rep=5 gpu_us=965.10878 host_us=965.60855
+time T=129 arm=stock rep=5 gpu_us=923.21444 host_us=923.69065
+time T=129 arm=stock rep=6 gpu_us=927.53916 host_us=927.86745
+time T=129 arm=r4 rep=6 gpu_us=968.70403 host_us=969.29465
+time T=129 arm=r4 rep=7 gpu_us=962.22239 host_us=962.57040
+time T=129 arm=stock rep=7 gpu_us=925.84162 host_us=926.43385
+projection_mix frames=257 exact=1
+time T=257 arm=stock rep=0 gpu_us=1418.93597 host_us=1420.19655
+time T=257 arm=r4 rep=0 gpu_us=1447.95361 host_us=1449.84130
+time T=257 arm=r4 rep=1 gpu_us=1479.57764 host_us=1480.04515
+time T=257 arm=stock rep=1 gpu_us=1541.48321 host_us=1542.01515
+time T=257 arm=stock rep=2 gpu_us=1596.15040 host_us=1596.88950
+time T=257 arm=r4 rep=2 gpu_us=1572.18084 host_us=1573.06275
+time T=257 arm=r4 rep=3 gpu_us=1546.75198 host_us=1547.41885
+time T=257 arm=stock rep=3 gpu_us=1558.62885 host_us=1559.59340
+time T=257 arm=stock rep=4 gpu_us=1599.33119 host_us=1600.13940
+time T=257 arm=r4 rep=4 gpu_us=1570.60957 host_us=1571.40030
+time T=257 arm=r4 rep=5 gpu_us=1543.91518 host_us=1545.46625
+time T=257 arm=stock rep=5 gpu_us=1562.70876 host_us=1563.84335
+time T=257 arm=stock rep=6 gpu_us=1587.48960 host_us=1588.57690
+time T=257 arm=r4 rep=6 gpu_us=1580.13439 host_us=1581.67260
+time T=257 arm=r4 rep=7 gpu_us=1557.91998 host_us=1560.10875
+time T=257 arm=stock rep=7 gpu_us=1563.07516 host_us=1564.17450
+projection_mix frames=313 exact=1
+time T=313 arm=stock rep=0 gpu_us=1647.99042 host_us=1650.16860
+time T=313 arm=r4 rep=0 gpu_us=1561.02076 host_us=1561.83195
+time T=313 arm=r4 rep=1 gpu_us=1553.55997 host_us=1555.03120
+time T=313 arm=stock rep=1 gpu_us=1747.43671 host_us=1748.26430
+time T=313 arm=stock rep=2 gpu_us=1782.55672 host_us=1783.40225
+time T=313 arm=r4 rep=2 gpu_us=1591.84322 host_us=1592.90370
+time T=313 arm=r4 rep=3 gpu_us=1570.89596 host_us=1572.92110
+time T=313 arm=stock rep=3 gpu_us=1750.93765 host_us=1752.13660
+time T=313 arm=stock rep=4 gpu_us=1776.02558 host_us=1779.22640
+time T=313 arm=r4 rep=4 gpu_us=1598.94400 host_us=1600.71745
+time T=313 arm=r4 rep=5 gpu_us=1571.88158 host_us=1573.40785
+time T=313 arm=stock rep=5 gpu_us=1756.50711 host_us=1758.98445
+time T=313 arm=stock rep=6 gpu_us=1788.33599 host_us=1789.82405
+time T=313 arm=r4 rep=6 gpu_us=1598.57283 host_us=1600.12945
+time T=313 arm=r4 rep=7 gpu_us=1572.20640 host_us=1572.68785
+time T=313 arm=stock rep=7 gpu_us=1759.90562 host_us=1760.44260
+projection_mix frames=315 exact=1
+time T=315 arm=stock rep=0 gpu_us=1672.40314 host_us=1673.05675
+time T=315 arm=r4 rep=0 gpu_us=1570.56637 host_us=1571.25325
+time T=315 arm=r4 rep=1 gpu_us=1566.91685 host_us=1567.46035
+time T=315 arm=stock rep=1 gpu_us=1756.03676 host_us=1756.71040
+time T=315 arm=stock rep=2 gpu_us=1801.28155 host_us=1801.98000
+time T=315 arm=r4 rep=2 gpu_us=1609.88007 host_us=1610.71980
+time T=315 arm=r4 rep=3 gpu_us=1583.19359 host_us=1583.86925
+time T=315 arm=stock rep=3 gpu_us=1759.49593 host_us=1759.95010
+time T=315 arm=stock rep=4 gpu_us=1798.35358 host_us=1799.21790
+time T=315 arm=r4 rep=4 gpu_us=1597.20316 host_us=1597.71570
+time T=315 arm=r4 rep=5 gpu_us=1572.12000 host_us=1573.60530
+time T=315 arm=stock rep=5 gpu_us=1758.18405 host_us=1758.95080
+time T=315 arm=stock rep=6 gpu_us=1798.58398 host_us=1799.17745
+time T=315 arm=r4 rep=6 gpu_us=1614.13288 host_us=1614.78760
+time T=315 arm=r4 rep=7 gpu_us=1586.78083 host_us=1590.53625
+time T=315 arm=stock rep=7 gpu_us=1777.36969 host_us=1778.33195
+projection_mix frames=321 exact=1
+time T=321 arm=stock rep=0 gpu_us=1844.30885 host_us=1844.98175
+time T=321 arm=r4 rep=0 gpu_us=1866.53919 host_us=1867.52380
+time T=321 arm=r4 rep=1 gpu_us=1831.52809 host_us=1832.41420
+time T=321 arm=stock rep=1 gpu_us=1944.47994 host_us=1945.25220
+time T=321 arm=stock rep=2 gpu_us=1993.70728 host_us=1994.24010
+time T=321 arm=r4 rep=2 gpu_us=1882.34081 host_us=1883.09365
+time T=321 arm=r4 rep=3 gpu_us=1840.23037 host_us=1841.58285
+time T=321 arm=stock rep=3 gpu_us=1939.76154 host_us=1941.25060
+time T=321 arm=stock rep=4 gpu_us=1982.25288 host_us=1983.79025
+time T=321 arm=r4 rep=4 gpu_us=1853.30715 host_us=1854.79790
+time T=321 arm=r4 rep=5 gpu_us=1824.22409 host_us=1825.57435
+time T=321 arm=stock rep=5 gpu_us=1952.01435 host_us=1955.61525
+time T=321 arm=stock rep=6 gpu_us=2000.41447 host_us=2001.59215
+time T=321 arm=r4 rep=6 gpu_us=1872.18876 host_us=1873.51685
+time T=321 arm=r4 rep=7 gpu_us=1825.91362 host_us=1827.21860
+time T=321 arm=stock rep=7 gpu_us=1934.56955 host_us=1935.91890
+projection_mix frames=438 exact=1
+time T=438 arm=stock rep=0 gpu_us=2289.76326 host_us=2290.78845
+time T=438 arm=r4 rep=0 gpu_us=2218.03036 host_us=2221.01590
+time T=438 arm=r4 rep=1 gpu_us=2174.87202 host_us=2175.56250
+time T=438 arm=stock rep=1 gpu_us=2464.88647 host_us=2466.62070
+time T=438 arm=stock rep=2 gpu_us=2494.88640 host_us=2495.72510
+time T=438 arm=r4 rep=2 gpu_us=2234.16958 host_us=2235.74520
+time T=438 arm=r4 rep=3 gpu_us=2176.20640 host_us=2177.59605
+time T=438 arm=stock rep=3 gpu_us=2463.12809 host_us=2464.16975
+time T=438 arm=stock rep=4 gpu_us=2526.24321 host_us=2530.00440
+time T=438 arm=r4 rep=4 gpu_us=2224.49436 host_us=2225.15465
+time T=438 arm=r4 rep=5 gpu_us=2178.06396 host_us=2178.54430
+time T=438 arm=stock rep=5 gpu_us=2474.73125 host_us=2475.74055
+time T=438 arm=stock rep=6 gpu_us=2521.74873 host_us=2522.40970
+time T=438 arm=r4 rep=6 gpu_us=2228.62244 host_us=2229.08530
+time T=438 arm=r4 rep=7 gpu_us=2194.21597 host_us=2195.24280
+time T=438 arm=stock rep=7 gpu_us=2485.10075 host_us=2485.71590
+projection_mix frames=512 exact=1
+time T=512 arm=stock rep=0 gpu_us=2532.68318 host_us=2533.30970
+time T=512 arm=r4 rep=0 gpu_us=2471.34247 host_us=2472.18510
+time T=512 arm=r4 rep=1 gpu_us=2439.49432 host_us=2439.99660
+time T=512 arm=stock rep=1 gpu_us=2770.97111 host_us=2771.56745
+time T=512 arm=stock rep=2 gpu_us=2801.70879 host_us=2802.56895
+time T=512 arm=r4 rep=2 gpu_us=2477.93121 host_us=2478.42725
+time T=512 arm=r4 rep=3 gpu_us=2425.99354 host_us=2426.49400
+time T=512 arm=stock rep=3 gpu_us=2743.81275 host_us=2744.89425
+time T=512 arm=stock rep=4 gpu_us=2793.02082 host_us=2793.98555
+time T=512 arm=r4 rep=4 gpu_us=2476.63193 host_us=2477.51600
+time T=512 arm=r4 rep=5 gpu_us=2426.34239 host_us=2427.89760
+time T=512 arm=stock rep=5 gpu_us=2733.06408 host_us=2735.14260
+time T=512 arm=stock rep=6 gpu_us=2793.47839 host_us=2794.57425
+time T=512 arm=r4 rep=6 gpu_us=2479.96006 host_us=2481.61380
+time T=512 arm=r4 rep=7 gpu_us=2410.39352 host_us=2412.25050
+time T=512 arm=stock rep=7 gpu_us=2754.18072 host_us=2755.54000
+PASS exact SM75 packed projections and normalization

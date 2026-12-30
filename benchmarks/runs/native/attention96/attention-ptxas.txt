@@ -1,0 +1,31 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_ZN11nano_attn964av96ILb0EEEvPKfS2_Pfi' for 'sm_75'
+ptxas info    : Function properties for _ZN11nano_attn964av96ILb0EEEvPKfS2_Pfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers, 16384 bytes smem, 380 bytes cmem[0]
+ptxas info    : Compile time = 53.016 ms
+ptxas info    : Compiling entry function '_ZN11nano_attn964av96ILb1EEEvPKfS2_Pfi' for 'sm_75'
+ptxas info    : Function properties for _ZN11nano_attn964av96ILb1EEEvPKfS2_Pfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 16768 bytes smem, 380 bytes cmem[0]
+ptxas info    : Compile time = 66.912 ms
+ptxas info    : Compiling entry function '_Z13stock_softmaxPfi' for 'sm_75'
+ptxas info    : Function properties for _Z13stock_softmaxPfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 26 registers, used 1 barriers, 1024 bytes smem, 364 bytes cmem[0]
+ptxas info    : Compile time = 23.203 ms
+ptxas info    : Compiling entry function '_Z12sm75_softmaxILi3EEvPfi' for 'sm_75'
+ptxas info    : Function properties for _Z12sm75_softmaxILi3EEvPfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 42 registers, used 0 barriers, 364 bytes cmem[0]
+ptxas info    : Compile time = 25.309 ms
+ptxas info    : Compiling entry function '_Z12sm75_softmaxILi2EEvPfi' for 'sm_75'
+ptxas info    : Function properties for _Z12sm75_softmaxILi2EEvPfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers, 364 bytes cmem[0]
+ptxas info    : Compile time = 20.646 ms
+ptxas info    : Compiling entry function '_Z12sm75_softmaxILi1EEvPfi' for 'sm_75'
+ptxas info    : Function properties for _Z12sm75_softmaxILi1EEvPfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 31 registers, used 0 barriers, 364 bytes cmem[0]
+ptxas info    : Compile time = 13.721 ms

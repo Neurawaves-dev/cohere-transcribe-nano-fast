@@ -1,0 +1,42 @@
+post-RoPE Q then K then V, float32 126 fdab7981d37411ee65863c564e7431958bb07110616614aa49954d69963b9393
+gpu=NVIDIA GeForce GTX 1650 Ti sm=16 regs_per_sm=65536 shared_per_sm=65536 max_threads_per_sm=1024
+resource arm=plain regs=80 shared_bytes=16384 local_bytes=0 active_blocks=4 warps=24
+resource arm=online regs=72 shared_bytes=16768 local_bytes=0 active_blocks=3 warps=18
+resource arm=warp128 regs=31 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp256 regs=38 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp384 regs=42 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+case T=126 input=fixture
+lt T=126 stage=QK algo=0 workspace=0
+lt T=126 stage=AV algo=0 workspace=0
+backend T=126 gemm=Lt
+fp64_oracle T=126 max_abs=2.3631407e-07
+probability T=126 max_sum_error=1.7334241e-07
+dispatch T=126 warp=enabled
+quality T=126 arm=plain rel_rms=0 max_abs=0 ref_max=0.87134004
+quality T=126 arm=online rel_rms=2.6044611e-07 max_abs=4.7683716e-07 ref_max=0.87134004
+quality T=126 arm=warp rel_rms=0 max_abs=0 ref_max=0.87134004
+PASS native-layout matched attention operator gates
+
+post-RoPE Q then K then V, float32 321 1b713c4b2fdaa5e320d6cc685254e5078862db9f71bec62042ded7390d881570
+gpu=NVIDIA GeForce GTX 1650 Ti sm=16 regs_per_sm=65536 shared_per_sm=65536 max_threads_per_sm=1024
+resource arm=plain regs=80 shared_bytes=16384 local_bytes=0 active_blocks=4 warps=24
+resource arm=online regs=72 shared_bytes=16768 local_bytes=0 active_blocks=3 warps=18
+resource arm=warp128 regs=31 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp256 regs=38 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+resource arm=warp384 regs=42 shared_bytes=0 local_bytes=0 active_blocks=8 warps=32
+case T=321 input=fixture
+lt T=321 stage=QK algo=0 workspace=0
+lt T=321 stage=AV algo=0 workspace=0
+backend T=321 gemm=Lt
+fp64_oracle T=321 max_abs=4.0166704e-07
+probability T=321 max_sum_error=2.0305743e-07
+dispatch T=321 warp=enabled
+quality T=321 arm=plain rel_rms=0 max_abs=0 ref_max=1.2564352
+quality T=321 arm=online rel_rms=4.1410314e-07 max_abs=1.6689301e-06 ref_max=1.2564352
+quality T=321 arm=warp rel_rms=0 max_abs=0 ref_max=1.2564352
+PASS native-layout matched attention operator gates
+
+stock and all boundary_state.f32 cf06d1b287531ba709e3177e92ee6a7b44ba8a1f1aa9ca34829ec6fa5856af40
+stock and all ctc_state.f32 f4d6e7e7be55b659adfd627f10262b4b29376332e60370c104f0ab7a84609642
+stock and all encoder.f32 e590756a4951268f2f877ef507d3394ed6e6596f9a3f8dd6d09fc022e2bce36d
+stock and all mel.f32 d48ca65b4720cdefe8814a7f7ac93d942d836f6d1f957b1d78988ab015b71bd4

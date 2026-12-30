@@ -1,0 +1,8 @@
+pack matched 335 matrices, 441712640 codes and 13803520 scales
+graph=1 captures=2 replays=300 token_reads=136 handoffs=6
+graph=0 captures=0 replays=0 token_reads=136 handoffs=6
+NANO_CUDA_Q8_BOUNDARY=0 preserved exact pinned boundary output and used four overlap pairs
+resident and legacy boundary routes matched on 33- and 129-frame pinned prefixes
+graph/eager, resident/legacy, CTC, text-only and forced boundary checks passed
+shape stress passed, including the 512-position context and graph reuse after shape changes
+late-truncated CUDA Q8 pack rejected before model output
