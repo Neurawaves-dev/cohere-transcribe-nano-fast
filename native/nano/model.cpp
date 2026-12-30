@@ -222,11 +222,25 @@ struct Q8Weights {
     int rows = 0, cols = 0;
 };
 
+// The CLI keeps one immutable model alive for the process. Request-local
+// tensors (e.g. the selected CTC head) must never enter an address-keyed
+// cache. The current packers also require shape[1] to be the full row width:
+// a five-tap convolution is flattened for BLAS, not for these packers.
+bool cacheable_cpu_q8(const Tensor& w) {
+    return w.resident && w.shape.size() >= 2 && w.shape[0] > 0 && w.shape[1] > 0 &&
+           w.data.size() == size_t(w.shape[0]) * w.shape[1];
+}
+
 std::shared_ptr<const Q8Weights> quantized(const Tensor& w) {
+    if (!cacheable_cpu_q8(w)) throw std::runtime_error("Invalid CPU Q8 cache weight");
     static std::mutex lock;
     static std::unordered_map<const Tensor*, std::shared_ptr<const Q8Weights>> cache;
     const std::lock_guard guard(lock);
-    if (const auto it = cache.find(&w); it != cache.end()) return it->second;
+    if (const auto it = cache.find(&w); it != cache.end()) {
+        if (it->second->rows != w.shape[0] || it->second->cols != w.shape[1])
+            throw std::runtime_error("CPU Q8 cache shape mismatch");
+        return it->second;
+    }
     auto q = std::make_shared<Q8Weights>();
     q->rows = w.shape[0];
     q->cols = w.shape[1];
@@ -342,10 +356,15 @@ struct PanelWeights {
 };
 
 std::shared_ptr<const PanelWeights> panel_quantized(const Tensor& w) {
+    if (!cacheable_cpu_q8(w)) throw std::runtime_error("Invalid CPU panel cache weight");
     static std::mutex lock;
     static std::unordered_map<const Tensor*, std::shared_ptr<const PanelWeights>> cache;
     const std::lock_guard guard(lock);
-    if (const auto it = cache.find(&w); it != cache.end()) return it->second;
+    if (const auto it = cache.find(&w); it != cache.end()) {
+        if (it->second->rows != w.shape[0] || it->second->cols != w.shape[1])
+            throw std::runtime_error("CPU panel cache shape mismatch");
+        return it->second;
+    }
     const auto q = quantized(w);
     auto p = std::make_shared<PanelWeights>();
     p->rows = q->rows;
@@ -462,6 +481,7 @@ __attribute__((target("avx2,fma"))) void panel_micro_fused8_epi(const float* con
 }
 
 void panel_gemm(const PanelWeights& p, const float* x, float* y, int M, int N, int K, int threads) {
+    if (p.rows != N || p.cols != K) throw std::runtime_error("CPU panel dispatch shape mismatch");
     const int groups = (K + 63) / 64;
     const int blocks = (N + 7) / 8;
 #pragma omp parallel for schedule(static) num_threads(threads) if (blocks > 1)
@@ -617,7 +637,7 @@ Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
         // Single-token decoder steps are matrix-vector products: route them to
         // SGEMV instead of the general GEMM panel path.
 #ifdef NANO_Q8
-        if (q8_supported()) {
+        if (cacheable_cpu_q8(w) && w.shape[1] == x.cols && q8_supported()) {
             q8_matvec(*quantized(w), x.data.data(), y.data.data());
         } else
 #endif
@@ -631,7 +651,8 @@ Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
         const bool panel_shape = y.cols % 8 == 0 && x.cols >= 128 &&
                                  ((x.rows >= 16 && x.rows <= 256) ||
                                   (x.rows > 256 && x.rows <= 512 && x.cols <= 1024));
-        if (!panel_disabled && q8_supported() && panel_shape) {
+        if (!panel_disabled && panel_shape && cacheable_cpu_q8(w) &&
+                w.shape[1] == x.cols && q8_supported()) {
             panel_gemm(*panel_quantized(w), x.data.data(), y.data.data(), x.rows, y.cols, x.cols,
                        openblas_get_num_threads());
         } else
@@ -655,7 +676,8 @@ bool panel_gate_up_silu(const Matrix& x, const Tensor& wg, const Tensor& wu,
 #ifdef NANO_PANEL
     static const bool panel_disabled = std::getenv("NANO_NO_PANEL") != nullptr || std::getenv("NANO_PANEL") == nullptr;
     if (panel_disabled || !q8_supported()) return false;
-    if (wg.shape.size() != 2 || wu.shape != wg.shape) return false;
+    if (wg.shape.size() != 2 || wu.shape != wg.shape ||
+        !cacheable_cpu_q8(wg) || !cacheable_cpu_q8(wu)) return false;
     if (x.cols != wg.shape[1] || wg.shape[0] % 8 != 0 || wg.shape[1] < 128) return false;
     if (x.rows < 16 || x.rows > 512) return false;
     if (bg.data.size() != static_cast<std::size_t>(wg.shape[0]) ||
