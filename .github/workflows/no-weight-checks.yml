@@ -1,0 +1,37 @@
+name: No-weight checks
+
+on:
+  push:
+    branches: [main, audit/native-safety-ci]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    if: github.ref != 'refs/heads/audit/native-safety-ci'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install '.[tui]'
+      - run: python -B -m unittest discover -s tests -v
+      - run: python -B -m cohere_nano_fast.cli --help
+  native-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libopenblas-dev libsndfile1-dev libsamplerate0-dev libfftw3-dev libicu-dev nlohmann-json3-dev
+      - name: Configure CPU-only from checked-in metadata
+        run: cmake -S native/nano -B build/ci -G Ninja -DNANO_CUDA=OFF -DNANO_VULKAN=OFF -DBUILD_TESTING=ON
+      - name: Compile and test without weights
+        run: |
+          cmake --build build/ci --target nano nano_linear_test --parallel 2
+          ctest --test-dir build/ci --output-on-failure
