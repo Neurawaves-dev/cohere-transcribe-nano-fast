@@ -54,6 +54,8 @@ Expected: `112.35x; 28/28 exact`. CPU E27: [corresponding JSONL](../benchmarks/r
 
 ## Reproduce a comparison on your machine
 
+For iterative batch-one CUDA development, use the [paired A/B harness](cuda-ab-harness.md). It runs a single resident engine at a time, checks complete stock and optional official outputs, fingerprints its controls, and supports generic CUDA-event operator adapters without requiring another runtime implementation.
+
 Fix input/manifest, binary and weight digests, toolchain, backend, thread count, language/mode/timing, env flags. A/B and B/A in one session with predeclared warm-ups; retain every timed sample, medians/spread, full text/word intervals and alignment errors. Record clock, power, temperature, throttle/VRAM data; stop on hardware or correctness limits. Report reference vs stock parity separately; no human timing accuracy inferred.
 
 [Native corpus harness](../benchmarks/native_benchmark.py):
