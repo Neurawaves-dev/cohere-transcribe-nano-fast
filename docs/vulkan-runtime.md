@@ -13,7 +13,7 @@ cmake -S native/nano -B build/nano-vulkan -G Ninja -DNANO_VULKAN=ON
 cmake --build build/nano-vulkan -j
 
 ./build/nano-vulkan/nano --device vulkan --threads 6 meeting.wav
-./build/nano-vulkan/nano --device vulkan --threads 6 --timestamps boundary meeting.wav
+./build/nano-vulkan/nano --device vulkan --threads 6 --timing boundary meeting.wav
 ./build/nano-vulkan/nano --device vulkan --threads 6 --jsonl   # resident server mode
 ```
 

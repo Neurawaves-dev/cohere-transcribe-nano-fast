@@ -1,5 +1,7 @@
 # Optimization research preflight
 
+> **Historical preflight, 2026-12-08.** The asset hashes are still useful as provenance, but the local environment and test status below describe that session. Follow [the current build guide](getting-started.md) and [measured record](benchmarks.md) for runtime use.
+
 **Checked:** 2026-12-08
 **Target:** local Cohere Transcribe 2 Nano inference, CPU first; GPU as a
 separate comparison path.
@@ -118,8 +120,9 @@ CTC class 8834. Existing reference-constrained Viterbi alignment is expected to
 cancel a per-frame normalizer when that class is not in the supplied target;
 free decoding, absolute confidence, or paths containing the affected class
 need separate checks. Do not mask the row by default. Verify logits and class
-mapping against the exact checkpoint/runtime before making any change. See the
-[detailed CTC head review](../../cohere-transcribe-2-optimization/CrispASR/docs/cohere-transcribe-2-nano-ctc-head-review.md).
+mapping against the exact checkpoint/runtime before making any change. See the detailed CTC head review at
+`CrispASR/docs/cohere-transcribe-2-nano-ctc-head-review.md` in the historical
+comparison checkout; it is not bundled here.
 
 The optimization source folder contains a CrispASR wheel plus standalone Vulkan
 application and library archives. These are not Vulkan-only: the wheel bundles

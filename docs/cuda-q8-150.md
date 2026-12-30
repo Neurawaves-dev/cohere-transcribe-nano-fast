@@ -1,5 +1,7 @@
 # Entry 150 · Native Q8_0 on GTX 1650 Ti
 
+> **Entry-specific design record.** For a fresh build, use [the maintained packed CUDA setup](getting-started.md#packed-cuda-q8); for subsequent performance and accuracy screens, see [the batch-one follow-up](packed-q8-b1-followup.md).
+
 The opt-in `--cuda-q8` path runs Cohere Transcribe 2 Nano on the SM75 CUDA cores. It preserves the GGUF codes and per-32 half scales and uses new activation arithmetic. The previous throughput records belong to different binaries and weight paths. This entry covers design and correctness only.
 
 ## Build and run

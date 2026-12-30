@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -20,9 +21,28 @@ def column_tiles(name: str) -> bool:
             or name.endswith((".cross_attention.k_proj.weight", ".cross_attention.v_proj.weight")))
 
 
-def pack(source: Path, output: Path) -> dict:
+def validate_output(source: Path, output: Path, force: bool) -> None:
     if output.resolve() == source.resolve() or output.is_symlink():
         raise ValueError("choose a separate, non-symlink output")
+    if output.exists():
+        if not output.is_file() or source.exists() and output.samefile(source):
+            raise ValueError("choose a separate, regular output file")
+        if not force:
+            raise FileExistsError(f"output already exists: {output} (choose a new path or use --force)")
+
+
+def publish_pack(temporary: Path, source: Path, output: Path, force: bool) -> None:
+    validate_output(source, output, force)
+    if force:
+        temporary.replace(output)
+    else:
+        # Create the final name atomically without overwriting a destination
+        # created while packing. The temporary file is on the same filesystem.
+        os.link(temporary, output)
+
+
+def pack(source: Path, output: Path, *, force: bool = False) -> dict:
+    validate_output(source, output, force)
     reader = GGUFReader(source)
     tmp = None
     try:
@@ -83,7 +103,7 @@ def pack(source: Path, output: Path) -> dict:
                     out.write(values.astype("<f4", copy=False).tobytes())
             if out.tell() != 8 + len(blob) + offset:
                 raise ValueError("packed payload length mismatch")
-        tmp.replace(output)
+        publish_pack(tmp, source, output, force)
         return dict(output=str(output), matrices=matrices, bytes=output.stat().st_size)
     finally:
         reader.close()
@@ -95,5 +115,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gguf", type=Path, default=DEFAULT_GGUF)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--force", action="store_true", help="replace an existing regular output file")
     args = parser.parse_args()
-    print(json.dumps(pack(args.gguf, args.output)))
+    try:
+        print(json.dumps(pack(args.gguf, args.output, force=args.force)))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))

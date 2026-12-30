@@ -3,9 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import statistics
 import time
 
-from .runtime import MODEL_ID, NanoRuntime
+from .runtime import MODEL_ID, NanoRuntime, RunResult
 
 
 def _hardware() -> dict:
@@ -21,6 +22,53 @@ def _hardware() -> dict:
     return data
 
 
+def summarize_requests(samples: list[tuple[RunResult, float]], setup_s: float) -> dict:
+    """Separate the first request from subsequently warmed requests.
+
+    Engine clocks begin after preprocessing/device transfer in NanoRuntime;
+    the request wall clock includes those steps. Setup is separate from both.
+    """
+    first, first_wall = samples[0]
+    warm = samples[1:]
+    summary = {
+        "runs": len(samples),
+        "audio_seconds": first.audio_seconds,
+        "setup_s": setup_s,
+        "first_request_inference_s": first.seconds,
+        "first_request_wall_s": first_wall,
+        "setup_plus_first_request_wall_s": setup_s + first_wall,
+        "first_request_inference_rtfx": first.rtfx,
+        "first_request_wall_rtfx": first.audio_seconds / max(first_wall, 1e-9),
+        "warm_runs": len(warm),
+        "median_inference_seconds": None,
+        "median_rtfx": None,
+        "steady_state_rtfx": None,
+        "warm_median_wall_s": None,
+        "warm_median_wall_rtfx": None,
+        "warm_aggregate_wall_rtfx": None,
+        "timing_scope": {
+            "inference": "after request preprocessing and device transfer; includes requested alignment",
+            "wall": "entire transcribe call; excludes model setup",
+            "steady_state": "subsequent requests only; null if none",
+        },
+    }
+    if warm:
+        inference = [result.seconds for result, _ in warm]
+        wall = [elapsed for _, elapsed in warm]
+        audio = sum(result.audio_seconds for result, _ in warm)
+        summary.update(
+            median_inference_seconds=statistics.median(inference),
+            median_rtfx=statistics.median(result.rtfx for result, _ in warm),
+            steady_state_rtfx=audio / max(sum(inference), 1e-9),
+            warm_median_wall_s=statistics.median(wall),
+            warm_median_wall_rtfx=statistics.median(
+                result.audio_seconds / max(elapsed, 1e-9) for result, elapsed in warm
+            ),
+            warm_aggregate_wall_rtfx=audio / max(sum(wall), 1e-9),
+        )
+    return summary
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="cohere-nano-fast")
     parser.add_argument("audio", nargs="?")
@@ -33,7 +81,8 @@ def main() -> None:
     parser.add_argument("--mode", choices=("verbatim", "clean"), default="verbatim")
     parser.add_argument("--timestamps", action="store_true")
     parser.add_argument("--local-files-only", action="store_true")
-    parser.add_argument("--benchmark", type=int, default=0, metavar="N", help="repeat input N times and report steady-state RTFx")
+    parser.add_argument("--benchmark", type=int, default=0, metavar="N",
+                        help="run N total requests; report the first separately from subsequent requests")
     parser.add_argument("--hardware", action="store_true")
     args = parser.parse_args()
 
@@ -43,7 +92,10 @@ def main() -> None:
             return
     if not args.audio:
         parser.error("audio path is required unless --hardware is used alone")
+    if args.benchmark < 0:
+        parser.error("--benchmark must not be negative")
 
+    start = time.perf_counter()
     runtime = NanoRuntime(
         model_id=args.model,
         device=args.device,
@@ -52,28 +104,23 @@ def main() -> None:
         compile_model=args.compile,
         local_files_only=args.local_files_only,
     )
+    setup_s = time.perf_counter() - start
     repeats = max(1, args.benchmark)
-    durations, total_audio = [], 0.0
-    result = None
+    samples = []
     for _ in range(repeats):
+        start = time.perf_counter()
         result = runtime.transcribe(
             args.audio, language=args.language, transcript_mode=args.mode,
             timestamps=args.timestamps,
         )
-        durations.append(result.seconds)
-        total_audio += result.audio_seconds
-    assert result is not None
-    median = sorted(durations)[len(durations) // 2]
+        samples.append((result, time.perf_counter() - start))
+    result = samples[-1][0]
     print(result.text)
     print(json.dumps({
         "device": result.device,
         "precision": result.precision,
         "dynamic_int8": result.quantized,
-        "runs": repeats,
-        "median_inference_seconds": median,
-        "audio_seconds": result.audio_seconds,
-        "median_rtfx": result.audio_seconds / max(median, 1e-9),
-        "steady_state_rtfx": total_audio / max(sum(durations), 1e-9),
+        **summarize_requests(samples, setup_s),
         "compile_requested": args.compile,
     }, indent=2))
 

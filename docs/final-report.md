@@ -1,5 +1,7 @@
 # Final report — standalone Nano runtime optimization
 
+> **Archived checkpoint-path results.** This report preserves the earlier CPU and CUDA measurements, controls and rejected experiments. It does not describe packed Q8 throughput or its current reference matches. See the [current evidence guide](benchmarks.md) and [packed Q8 follow-up](packed-q8-b1-followup.md).
+
 ## Summary
 
 A standalone C++ runtime for Cohere Transcribe 2 Nano (`native/nano/`)

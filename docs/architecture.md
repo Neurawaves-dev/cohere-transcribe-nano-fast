@@ -1,5 +1,7 @@
 # Local optimization plan
 
+> **Historical design plan.** For the implemented runtime, see the [current source map](README.md#follow-one-request). For measured results and open work, start with [the benchmark guide](benchmarks.md) and [the audit](repository-audit.md).
+
 ## Target machine
 
 - Intel Core i7-10750H, 6 physical cores / 12 threads, AVX2, no AVX-VNNI flag

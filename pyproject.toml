@@ -12,9 +12,11 @@ dependencies = ["numpy>=1.26", "soundfile>=0.12"]
 [project.optional-dependencies]
 torch = ["torch>=2.4", "transformers>=5.5", "accelerate>=1.0"]
 gpu = ["torch>=2.4", "transformers>=5.5", "accelerate>=1.0"]
+tui = ["textual>=8.2,<9"]
 
 [project.scripts]
 cohere-nano-fast = "cohere_nano_fast.cli:main"
+cohere-nano-tui = "cohere_nano_fast.tui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

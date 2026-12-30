@@ -1,5 +1,7 @@
 # Research review: optimizing Cohere Transcribe 2 Nano locally
 
+> **Historical source review, 2026-12-08.** Read its conclusions with the [reverification corrections](reverification-discrepancies.md). For current implementation and priorities see [the source map](README.md) and [audit](repository-audit.md).
+
 **Reviewed:** 2026-12-08
 **Scope:** local inference, CPU first; target laptop is an Intel Core i7-10750H
 (6 physical cores / 12 threads, AVX2, no AVX-VNNI) with an NVIDIA GTX 1650 Ti
@@ -113,7 +115,9 @@ reference-constrained Viterbi path cancels a per-frame normalizer when the
 affected class is outside the target path, while free decoding, absolute
 confidence, and alignments whose target includes that class merit independent
 validation. Do not mask the class unless the behavior is reproduced and the
-quality effect is measured. See the [detailed local review](../../cohere-transcribe-2-optimization/CrispASR/docs/cohere-transcribe-2-nano-ctc-head-review.md).
+quality effect is measured. See the detailed local review,
+`CrispASR/docs/cohere-transcribe-2-nano-ctc-head-review.md`, from the historical
+comparison checkout (not bundled here).
 
 ## Repository findings
 
@@ -247,19 +251,19 @@ choosing a winner.
 
 ### fast-dpdfnet: shape-aware graph optimization patterns
 
-The local [`fast-dpdfnet` README](../../cohere-transcribe-2-optimization/fast-dpdfnet/README.md)
-and [`MODIFICATIONS.md`](../../cohere-transcribe-2-optimization/fast-dpdfnet/MODIFICATIONS.md)
+The local `fast-dpdfnet` README and `MODIFICATIONS.md` (see the
+[upstream sources](#direct-source-documents-reviewed))
 describe an ONNX rewrite/runtime for Ceva's causal DPDFNet denoiser. The source
 is useful because it shows concrete graph changes, not because it is a
 drop-in Cohere runtime. Its starting graph is specialized for embedded
 single-frame inference (`B=1`, `T=1`); the project rewrites it for CPU
 throughput:
 
-- [`graph_opt.py`](../../cohere-transcribe-2-optimization/fast-dpdfnet/src/fast_dpdfnet/graph_opt.py)
+- `src/fast_dpdfnet/graph_opt.py`
   composes adjacent linear convolutions, replaces repeated `Split -> Gemm ->
   Concat` branches with grouped matrix/convolution operations, fuses unrolled
   GRUCell nodes to ONNX `GRU`, and prunes unused graph nodes and initializers.
-- [`batched_export.py`](../../cohere-transcribe-2-optimization/fast-dpdfnet/src/fast_dpdfnet/batched_export.py)
+- `src/fast_dpdfnet/batched_export.py`
   rebuilds a dynamic `[B,T]` streaming graph. Processing several frames per
   inference reduces per-frame state-copy and dispatch work and turns groups of
   small GEMVs into larger GEMMs. It also pads a 5-channel-per-group operation

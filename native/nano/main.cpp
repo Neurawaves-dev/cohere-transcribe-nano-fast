@@ -30,6 +30,30 @@ struct Request {
     std::string path, language="auto", mode="verbatim", timing="none", dump_dir;
     std::optional<std::string> supplied;
     int max_new_tokens=506;
+    // Opt-in stderr protocol: stdout retains exactly one final JSONL result.
+    bool progress=false;
+    std::string progress_id;
+};
+
+void emit_progress(json event) {
+    event["protocol"]="nano-progress-v1";
+    std::cerr << ("NANO_PROGRESS " + event.dump() + "\n");
+}
+struct Progress {
+    const Request& req;
+    Clock::time_point begin;
+    size_t total=0, complete=0, index=0, chunks=0, from=0, to=0;
+    void phase(const char* phase, const std::string* text=nullptr) const {
+        if (!req.progress) return;
+        json event={{"request_id",req.progress_id},{"phase",phase},
+                    {"native_elapsed_s",elapsed(begin)},
+                    {"audio_processed_s",complete/16000.0},
+                    {"chunk_index",index},{"chunk_count",chunks},
+                    {"chunk_start_s",from/16000.0},{"chunk_end_s",to/16000.0}};
+        if (chunks) event["audio_total_s"]=total/16000.0;
+        if (text) event["text"]=*text;
+        emit_progress(std::move(event));
+    }
 };
 
 // Upstream CohereAsrFeatureExtractor splits a long clip on a 100 ms minimum-energy
@@ -78,9 +102,14 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
     if (req.supplied && req.timing=="none") throw std::invalid_argument("Alignment requires timestamps");
     if (req.max_new_tokens<0 || req.max_new_tokens>4096) throw std::invalid_argument("Invalid token limit");
     const auto begin=Clock::now();
+    Progress progress{req,begin};
+    progress.phase("read");
     const auto pcm=read_audio(req.path);
     const auto cuts=boundaries(pcm);
     const auto read_s=elapsed(begin);
+    progress.total=pcm.size();
+    progress.chunks=cuts.size()-1;
+    progress.phase("audio_ready");
     std::vector<AlignmentChunk> retained;
     std::vector<std::string> parts;
     double feature_s=0, encoder_s=0, decoder_s=0, alignment_s=0;
@@ -105,11 +134,19 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
     Matrix early_boundary;
     if (dump && cuts.size()!=2) throw std::invalid_argument("Use single-chunk audio for parity dumps");
     for (size_t i=1; i<cuts.size(); ++i) {
+        progress.index=i;
+        progress.from=cuts[i-1];
+        progress.to=cuts[i];
         auto start=Clock::now();
         Matrix mel;
         Encoded states;
         bool have=false;
         if (!dump) {
+            // The resident CUDA frontend and encoder are one host call. No
+            // extra device synchronization just to subdivide a progress phase.
+#ifdef NANO_CUDA
+            progress.phase("features_encoder");
+#endif
             double feat_s=0;
             const float* pcm_ptr = pcm.data() + (cuts.size()==2 ? 0 : cuts[i-1]);
             const std::size_t pcm_len = cuts.size()==2 ? pcm.size() : cuts[i]-cuts[i-1];
@@ -134,9 +171,11 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
             }
         }
         if (!have) {
+            progress.phase("features");
             mel=cuts.size()==2 ? features(model,pcm) :
                 features(model,{pcm.begin()+cuts[i-1],pcm.begin()+cuts[i]});
             feature_s+=elapsed(start);
+            progress.phase("encoder");
             start=Clock::now();
             states=encode(model,mel,timing || dump);
             encoder_s+=elapsed(start);
@@ -148,10 +187,11 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
             dump_matrix(req.dump_dir,"ctc_state",states.ctc_state);
             dump_matrix(req.dump_dir,"boundary_state",states.boundary_state);
         }
+        std::string part;
         if (!req.supplied) {
+            progress.phase("decoder");
             start=Clock::now();
-            auto part=decode(model,states.output,directory,req.language,req.mode,req.max_new_tokens,states.cuda_ticket);
-            if (!part.empty()) parts.push_back(std::move(part));
+            part=decode(model,states.output,directory,req.language,req.mode,req.max_new_tokens,states.cuda_ticket);
             decoder_s+=elapsed(start);
         }
         if (timing) {
@@ -159,6 +199,9 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
             states.output=Matrix();
             retained.push_back({std::move(mel),std::move(states)});
         }
+        progress.complete=cuts[i];
+        progress.phase("chunk_ready",req.supplied ? nullptr : &part);
+        if (!part.empty()) parts.push_back(std::move(part));
     }
     const bool spaced=req.language!="ja" && req.language!="zh" && (req.language!="auto" || !mostly_cjk(parts));
     std::string text=req.supplied.value_or("");
@@ -169,6 +212,7 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
     json words=json::array();
     std::string error;
     if (timing) {
+        progress.phase("alignment");
         auto start=Clock::now();
         const bool refine=req.timing=="boundary";
         const auto aligned=retained.size()==1 ?
@@ -178,6 +222,7 @@ json transcribe(const Model& model,const std::string& directory,const Request& r
         for (const auto& w:aligned) words.push_back({{"text",w.text},{"timestamp",{w.start,w.end}}});
         alignment_s=elapsed(start);
     }
+    progress.phase("output");
     struct rusage usage{};
     getrusage(RUSAGE_SELF,&usage);
     return {{"text",text},{"chunks",words},{"alignment_error",error.empty()?json(nullptr):json(error)},
@@ -204,7 +249,8 @@ int main(int argc,char** argv) {
                 std::cout<<"nano [--model DIR] [--threads N] [--language LANG] [--mode verbatim|clean]\n"
                     "     [--timestamps | --timing none|boundary|ctc] [--align TEXT]\n"
                     "     [--benchmark N] [--max-new-tokens N] [--device cpu|cuda] [--cuda-q8 PACK] WAV\n"
-                    "     --jsonl reads one request per line, with a required audio path field.\n";
+                    "     --jsonl reads one request per line, with a required audio path field.\n"
+                    "     --progress emits nano-progress-v1 events (including chunk text) to stderr.\n";
                 return 0;
             } else if (opt=="--model") model_dir=arg();
             else if (opt=="--device") device=arg();
@@ -222,6 +268,7 @@ int main(int argc,char** argv) {
             else if (opt=="--benchmark") repeats=std::stoi(arg());
             else if (opt=="--dump-dir") request.dump_dir=arg();
             else if (opt=="--jsonl") server=true;
+            else if (opt=="--progress") request.progress=true;
             else if (opt.starts_with("-") || !request.path.empty()) throw std::invalid_argument("Unexpected argument "+opt);
             else request.path=opt;
         }
@@ -259,9 +306,11 @@ int main(int argc,char** argv) {
 #endif
         if (threads==0 && !std::getenv("OPENBLAS_NUM_THREADS")) threads=6;
         if (threads) openblas_set_num_threads(threads);
+        if (request.progress) emit_progress({{"phase","load"}});
         const auto start=Clock::now();
         nano::Model model(model_dir,cuda_pack);
         const double load_s=elapsed(start);
+        if (request.progress) emit_progress({{"phase","ready"},{"load_s",load_s}});
         auto emit=[&](const Request& req){
             auto result=transcribe(model,model_dir,req);
             result["device"]=device;
@@ -280,6 +329,7 @@ int main(int argc,char** argv) {
                     req.mode=row.value("mode",req.mode);
                     req.timing=row.value("timing",req.timing);
                     req.max_new_tokens=row.value("max_new_tokens",req.max_new_tokens);
+                    if (req.progress) req.progress_id=row.value("progress_id",std::string{});
                     if (row.contains("align")) req.supplied=row.at("align").get<std::string>();
                     if (req.supplied && !row.contains("timing") && req.timing=="none") req.timing="boundary";
                     emit(req);
