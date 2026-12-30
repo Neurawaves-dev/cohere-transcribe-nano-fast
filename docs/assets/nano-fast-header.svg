@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="242" viewBox="0 0 960 242" role="img" aria-labelledby="title desc">
+  <title id="title">Cohere Transcribe 2 Nano Fast</title>
+  <desc id="desc">Native C++20 speech recognition on Linux x86-64. OpenBLAS/AVX2 CPU and GTX 1650 Ti CUDA packed Q8_0 inference; resident JSONL, chunk-level text and word timestamps.</desc>
+  <defs>
+    <linearGradient id="panel" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#18243b"/><stop offset=".58" stop-color="#111b2d"/><stop offset="1" stop-color="#101826"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="0">
+      <stop stop-color="#a4c2ff"/><stop offset="1" stop-color="#72e5be"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0V28" fill="none" stroke="#344761" stroke-opacity=".3"/>
+    </pattern>
+    <clipPath id="round"><rect x="1" y="1" width="958" height="240" rx="16"/></clipPath>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+      <path d="M0 0L7 3.5 0 7" fill="#6680a4"/>
+    </marker>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="960" height="242" fill="url(#panel)"/>
+    <rect x="540" width="420" height="242" fill="url(#grid)"/>
+    <path d="M541 -35L423 282M724 -35L606 282M907 -35L789 282" fill="none" stroke="#607dae" stroke-opacity=".08" stroke-width="64"/>
+  </g>
+  <rect x="1" y="1" width="958" height="240" rx="16" fill="none" stroke="#33475f" stroke-width="2"/>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <rect x="32" y="30" width="4" height="14" rx="2" fill="#74dfbc"/>
+    <text x="46" y="42" font-size="13" font-weight="700" letter-spacing="1.6" fill="#9bb8dc">COHERE TRANSCRIBE 2</text>
+    <text x="32" y="97" font-size="48" font-weight="750" fill="url(#accent)">NANO FAST</text>
+    <text x="33" y="126" font-size="17" font-weight="500" fill="#e1eafa">Native C++20 ASR · Linux x86-64</text>
+    <g font-size="12.5" font-weight="650">
+      <rect x="33" y="147" width="136" height="29" rx="6" fill="#263956" stroke="#405b81"/>
+      <text x="101" y="166" text-anchor="middle" fill="#b5cfff">OpenBLAS / AVX2</text>
+      <rect x="180" y="147" width="139" height="29" rx="6" fill="#1d413e" stroke="#38685f"/>
+      <text x="249.5" y="166" text-anchor="middle" fill="#94e6c8">CUDA / Q8_0 INT8</text>
+      <rect x="330" y="147" width="118" height="29" rx="6" fill="#252f46" stroke="#44536d"/>
+      <text x="389" y="166" text-anchor="middle" fill="#d5def0">Resident JSONL</text>
+    </g>
+    <text x="33" y="208" fill="#a6b7d0" font-size="14">GTX 1650 Ti · SM75 · no PyTorch or GGML in native inference</text>
+    <g transform="translate(542 34)">
+      <rect width="112" height="152" rx="11" fill="#14243a" stroke="#405676"/>
+      <text x="56" y="24" fill="#a8c2e6" font-size="11" font-weight="700" text-anchor="middle" letter-spacing=".8">AUDIO FILE</text>
+      <path d="M13 78H99" stroke="#47617e" stroke-width="1"/>
+      <g stroke="#8eb9f5" stroke-width="3" stroke-linecap="round">
+        <path d="M18 74V82M24 67V89M30 55V101M36 65V91M42 42V114M48 60V96M54 71V85M60 51V105M66 59V97M72 37V119M78 66V90M84 68V88M90 56V100M96 73V83"/>
+      </g>
+      <text x="56" y="139" fill="#b5c6db" font-size="11" text-anchor="middle">≤35 s chunks</text>
+    </g>
+    <path d="M657 110H673" stroke="#6680a4" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+    <g transform="translate(680 34)">
+      <rect width="112" height="152" rx="11" fill="#132b30" stroke="#3e655e"/>
+      <text x="56" y="24" fill="#a6e4cc" font-size="11" font-weight="700" text-anchor="middle" letter-spacing=".8">ENGINE</text>
+      <g fill="#264b48" stroke="#6cbb9f" stroke-width="1.1">
+        <rect x="20" y="48" width="72" height="12" rx="3"/>
+        <rect x="20" y="66" width="72" height="12" rx="3"/>
+        <rect x="20" y="84" width="72" height="12" rx="3"/>
+        <rect x="20" y="102" width="72" height="12" rx="3"/>
+      </g>
+      <path d="M30 54H48M30 72H63M30 90H80M30 108H70" stroke="#95e5c4" stroke-width="3" stroke-linecap="round"/>
+      <text x="56" y="139" fill="#accfc5" font-size="11" text-anchor="middle">24 enc / 4 dec</text>
+    </g>
+    <path d="M795 110H811" stroke="#6680a4" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+    <g transform="translate(818 34)">
+      <rect width="110" height="152" rx="11" fill="#20263c" stroke="#506081"/>
+      <text x="55" y="24" fill="#bdc9ed" font-size="11" font-weight="700" text-anchor="middle" letter-spacing=".8">OUTPUT</text>
+      <g font-family="'JetBrains Mono', Consolas, monospace" font-size="10" font-weight="600">
+        <text x="13" y="55" fill="#86d7bf">[00:00]</text>
+        <text x="13" y="84" fill="#86d7bf">[00:05]</text>
+        <text x="13" y="113" fill="#86d7bf">[00:10]</text>
+      </g>
+      <g fill="#b4c2e4">
+        <rect x="13" y="61" width="78" height="3" rx="1.5"/>
+        <rect x="13" y="90" width="62" height="3" rx="1.5"/>
+        <rect x="13" y="119" width="45" height="3" rx="1.5"/>
+      </g>
+      <text x="55" y="139" fill="#c0cae0" font-size="11" text-anchor="middle">Text + times</text>
+    </g>
+    <text x="735" y="209" font-size="12" fill="#9fb1cc" text-anchor="middle">Chunk progress · optional word alignment</text>
+  </g>
+</svg>

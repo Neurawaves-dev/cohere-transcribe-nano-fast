@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="372" viewBox="0 0 960 372" role="img" aria-labelledby="title desc">
+  <title id="title">Historical native checkpoint throughput on the pinned 28-clip corpus</title>
+  <desc id="desc">Batch one, text only, six host threads. Aggregate warm wall RTFx: initial native CPU 2.109, E27 opt-in panel CPU 12.535, E50 CUDA 112.35. All three matched 28 of 28 official transcripts. Separate recorded sessions, not matched speedup evidence or packed Q8 results.</desc>
+  <defs>
+    <linearGradient id="cpu" x2="1" y2="0">
+      <stop stop-color="#5688e8"/><stop offset="1" stop-color="#91bbff"/>
+    </linearGradient>
+    <linearGradient id="gpu" x2="1" y2="0">
+      <stop stop-color="#139e91"/><stop offset="1" stop-color="#63e4bb"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="958" height="370" rx="16" fill="#101827" stroke="#314158" stroke-width="2"/>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <text x="33" y="41" fill="#7fdcc0" font-size="13" font-weight="700" letter-spacing="1.7">CHECKPOINT PATH / HISTORICAL</text>
+    <text x="33" y="73" fill="#f3f7ff" font-size="26" font-weight="700">Pinned corpus throughput</text>
+    <text x="33" y="98" fill="#adbbd1" font-size="15">28 clips · B=1 · text only · 6 host threads · 28/28 exact transcripts</text>
+    <text x="925" y="45" fill="#9db0cb" font-size="13" text-anchor="end">Record commit: 2026-12-11</text>
+    <g stroke="#2c3b50" stroke-width="1">
+      <path d="M225 124V279M372.5 124V279M520 124V279M667.5 124V279M815 124V279"/>
+    </g>
+    <g fill="#dce6f7" font-size="16" font-weight="600">
+      <text x="33" y="145">Initial CPU</text>
+      <text x="33" y="200">CPU / E27</text>
+      <text x="33" y="255">CUDA / E50</text>
+    </g>
+    <g fill="#9db0cb" font-size="13">
+      <text x="33" y="163">i7-10750H</text>
+      <text x="33" y="218">Opt-in panel path</text>
+      <text x="33" y="273">GTX 1650 Ti</text>
+    </g>
+    <rect x="225" y="131" width="10.36925" height="24" rx="4" fill="url(#cpu)"/>
+    <rect x="225" y="186" width="61.63042" height="24" rx="4" fill="url(#cpu)"/>
+    <rect x="225" y="241" width="552.3875" height="24" rx="4" fill="url(#gpu)"/>
+    <g font-size="18" font-weight="700" fill="#e7efff">
+      <text x="246" y="149">2.109×</text>
+      <text x="297" y="204">12.535×</text>
+      <text x="788" y="259" fill="#89edcc">112.35×</text>
+    </g>
+    <g fill="#a4b5cd" font-size="13" text-anchor="middle">
+      <text x="225" y="301">0</text>
+      <text x="372.5" y="301">30</text>
+      <text x="520" y="301">60</text>
+      <text x="667.5" y="301">90</text>
+      <text x="815" y="301">120</text>
+    </g>
+    <text x="520" y="323" fill="#d4def0" font-size="14" text-anchor="middle">Aggregate warm wall RTFx</text>
+    <path d="M33 336H927" stroke="#314158"/>
+    <text x="33" y="356" fill="#a4b5cd" font-size="12.5">Same corpus, separate sessions. Not packed Q8 or a matched cross-session speedup.</text>
+  </g>
+</svg>
