@@ -10,6 +10,7 @@ Nano Fast is a native C++20 batch-one ASR runtime with selectable CPU and CUDA b
 |---|---|
 | [Linux setup](getting-started.md) | Build paths, compatible weights, selectors and CLI/API |
 | [Benchmark method](benchmarks.md) | Matched measurements, scope and raw receipts |
+| [CUDA portability](cuda-portability.md) | GPU selection, native and PTX targets, qualified kernel dispatch |
 | [SM75 experiment](cuda-attention96-experiment.md) | Current CUDA-core optimization, experiments and parity |
 | [Branch readiness](branch-audit.md) | Local branches, evidence status, integration plan |
 | [Nano Studio](tui.md) | Resident progress, controls, exports, engine and wall RTFx |
@@ -40,7 +41,7 @@ Packed CUDA: per-segment 512-frame/512-token decoder bounds; per-layer cross-att
 
 - **CPU:** native checkpoint weights; OpenBLAS with AVX2-assisted integer paths. The strict default stays distinct from historical optional panel runs.
 - **Packed CUDA:** uses the source Q8_0 pack, 335 packed matrices, one device weight allocation and bounded per-chunk decoder buffers. CUDA is not the Python INT8 path.
-- **SM75 experiment:** a cumulative fork of the packed CUDA path; a build flag and process selector gate the validated opt-in. See [the active branch record](cuda-attention96-experiment.md).
+- **SM75 experiment:** a cumulative fork of the packed CUDA path; a build flag and device qualification gate the default packed CUDA bundle; explicit process modes permit stock controls and unqualified experiments. See [the active branch record](cuda-attention96-experiment.md).
 - **Vulkan:** experimental backend with independent state/fallback correctness gates. CPU direct-source Q8 is also a separate local experiment, not a shipped backend in this source tree.
 
 ## Verification and evidence

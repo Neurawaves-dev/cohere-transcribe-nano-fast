@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Benchmarks](benchmarks.md) · [Latest SM75 experiment](cuda-attention96-experiment.md) · [Known issues](repository-audit.md)
 
-**Snapshot: 31 December 2026.** This audit distinguishes committed runtime changes, evidence-only commits, experimental alternatives and open release gates. It describes the local graph, not a merged or released build.
+**Snapshot: 31 December 2026.** The later [CUDA portability branch](cuda-portability.md) supersedes this snapshot only for its device-selection and qualified-default changes. This audit distinguishes committed runtime changes, evidence-only commits, experimental alternatives and open release gates. It describes the local graph, not a merged or released build.
 
 > **Recommendation:** preserve the tested CUDA chain as one opt-in improvement, integrate the safety fixes exactly once, and qualify the CPU alternatives independently. Do not sum incompatible benchmark results.
 

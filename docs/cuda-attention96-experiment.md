@@ -1,5 +1,7 @@
 # Packed Q8_0 on GTX 1650 Ti, batch one
 
+> Historical measurement record: the later [CUDA portability integration](cuda-portability.md) changes build and automatic dispatch policy, not these measured configurations. Reproduce these historical comparisons using explicit selectors.
+
 Measured locally on 2026-12-30 and 2026-12-31. The selected native source
 is `ce69e04` on `wip/cuda-attention96-online`. Both the build option and
 the runtime selector default to stock. This is an experimental branch.
@@ -152,7 +154,7 @@ NANO_CUDA_SM75=1 build/final/nano --model "$MODEL" --cuda-q8 "$PACK" \
   "$MODEL/tests/audio/en_us-1852__row_000300.wav"
 ```
 
-Omit the variable or set it to `0` for stock. For isolated runs use
+For a stock comparison, explicitly set `NANO_CUDA_SM75=0` (historical builds also defaulted to stock). For isolated runs use
 `r4`, `warp`, `norm`, `self`, `gelu`, `prompt` or `proj`. The `r4` name
 refers to the packed activation layout. Full tiles consume two quads.
 The stderr line starting with `CUDA SM75` reports effective dispatch.

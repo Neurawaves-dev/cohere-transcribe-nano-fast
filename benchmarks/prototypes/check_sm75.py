@@ -73,7 +73,7 @@ def extra_cases(directory, english):
     yield "again", dict(english, timing="boundary"), None
 
 
-def run(binary, model, pack, mode, graph, cases, output, controls=None):
+def run(binary, model, pack, mode, graph, cases, output, controls=None, expected_mode=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
     env.update(OPENBLAS_NUM_THREADS="1", NANO_CUDA_Q8_GRAPH=str(graph))
     if mode is not None:
@@ -122,6 +122,15 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
     trace = next(
         (line for line in proc.stderr.splitlines() if line.startswith("CUDA SM75 ")), ""
     )
+    requested_mode = mode
+    if expected_mode is not None:
+        mode = expected_mode
+        selection = next((line for line in proc.stderr.splitlines()
+                          if line.startswith("CUDA selected device=")), "")
+        require(selection and "sm=75 " in selection, "expected selected SM75 device")
+        require('requested=auto mode=all reason="qualified device default"' in selection,
+                "auto dispatch did not select the qualified bundle")
+        print(json.dumps(dict(type="selection", dispatch=selection)), file=output)
     if mode in ("1", "norm", "r4", "warp", "self", "gelu", "proj", "prompt"):
         require(trace, "missing dispatch evidence")
         if mode in ("1", "norm"):
@@ -145,7 +154,8 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
     else:
         require(not trace, "unexpected experimental dispatch")
     label = {
-        "mode": mode,
+        "mode": requested_mode,
+        "expected_mode": expected_mode,
         "graph": graph,
         "controls": controls,
         "binary_sha256": digest(binary),
@@ -222,11 +232,15 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--compiled-off", type=Path, required=True)
+    parser.add_argument("--compiled-off", type=Path)
+    parser.add_argument("--auto-gate", action="store_true",
+                        help="Test the qualified automatic default vs explicit stock (28 boundary clips and focused other modes)")
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--pack", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if not args.auto_gate and args.compiled_off is None:
+        parser.error("--compiled-off is required except for --auto-gate")
     require(digest(args.pack) == PACK_SHA, "unexpected packed model")
     samples = list(fixtures(args.asset_root))
     model = args.asset_root / MODEL
@@ -243,15 +257,32 @@ def main():
                 cases.append((mode + "/" + name, dict(req, **opts), expected))
         extras = list(extra_cases(Path(tmp), english))
         cases.extend(extras)
+        if args.auto_gate:
+            # Exercise the entire pinned multilingual boundary corpus, a representative
+            # text/CTC/forced request and resident/shape/error cases without rerunning
+            # the expensive historical per-selector qualification matrix.
+            cases = [case for case in cases if case[0].startswith("boundary/") or
+                     case[0].endswith("/en_us-1852__row_000300")] + extras
+            stock = run(args.binary, model, args.pack, "0", 1, cases, output)
+            auto = run(args.binary, model, args.pack, None, 1, cases, output,
+                       expected_mode="1")
+            require(stock == auto, "qualified automatic mode differs from explicit stock")
+            count = sum(stock["boundary/" + name]["text"] == ref for name, _, ref in samples)
+            print(json.dumps(dict(type="pass", gate="qualified_auto", cases=len(cases),
+                                  boundary_matches=len(samples), official_boundary_text=count,
+                                  pack_sha256=PACK_SHA)), file=output)
+            print(f"PASS qualified auto vs stock: {len(cases)}/{len(cases)} cases; "
+                  f"{len(samples)}/{len(samples)} boundary exact stock; {count}/{len(samples)} official texts")
+            return
         stock = run(args.binary, model, args.pack, "0", 1, cases, output)
         require(
             stock["again"] == stock["boundary/en_us-1852__row_000300"],
             "stale stock state",
         )
 
-        def verify(selector, graph, subset, binary=args.binary, controls=None):
+        def verify(selector, graph, subset, binary=args.binary, controls=None, expected_mode=None):
             actual = run(
-                binary, model, args.pack, selector, graph, subset, output, controls
+                binary, model, args.pack, selector, graph, subset, output, controls, expected_mode
             )
             mismatches = [name for name in actual if stock[name] != actual[name]]
             print(
@@ -268,7 +299,7 @@ def main():
         ]
         verify("1", 0, focused + extras)
         verify(None, 1, focused, args.compiled_off)
-        verify(None, 1, focused)
+        verify(None, 1, focused, expected_mode="1")
         for mode in ("r4", "warp", "norm", "self", "gelu", "proj", "prompt"):
             verify(mode, 1, focused)
         verify(

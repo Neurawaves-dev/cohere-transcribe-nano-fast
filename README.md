@@ -10,7 +10,7 @@ A standalone C++20 inference engine for Cohere Transcribe 2 Nano, optimized for 
 
 ![Matched SM75 CUDA comparison: 149.87× to 179.52× across 28 clips, and 225.31× to 239.14× on three clips versus the preceding optimized build](docs/assets/matched-throughput.svg)
 
-The current **experimental SM75 build** achieved **+19.78% warm wall throughput** relative to stock packed Q8 on a GTX 1650 Ti Mobile (4 GiB, CUDA cores, no Tensor Cores). Every clip in the paired multilingual run improved. The control and candidate used identical weights, boundary mode, one host thread and the same resident JSONL entry point.
+The current **previously qualified SM75 build** achieved **+19.78% warm wall throughput** relative to stock packed Q8 on a GTX 1650 Ti Mobile (4 GiB, CUDA cores, no Tensor Cores). Every clip in the paired multilingual run improved. The control and candidate used identical weights, boundary mode, one host thread and the same resident JSONL entry point.
 
 | Measurement | Workload | Control → candidate | Status |
 |---|---|---:|---|
@@ -21,7 +21,7 @@ The current **experimental SM75 build** achieved **+19.78% warm wall throughput*
 
 These are **different benchmark scopes**, not interchangeable headline numbers. Historical ~210× packed results were from a single 25.68 s English clip. The latest 28-clip result is a wider workload; the matched cumulative speedup, not an isolated absolute figure, is the performance claim. See the [benchmark guide](docs/benchmarks.md) for raw sample provenance, separate timing metrics and thermal controls.
 
-**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. Experimental kernels remain opt-in and have not been merged into the main release branch.
+**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. On this integration branch the combined path is the automatic default on the qualified GTX 1650 Ti; other eligible NVIDIA GPUs use stock by default until independently qualified. Changes have not been merged into main.
 
 [**Reproduce the SM75 results**](docs/cuda-attention96-experiment.md#reproduction) · [Full optimization history](docs/optimization-results.md) · [Branch and release-readiness audit](docs/branch-audit.md)
 
@@ -45,21 +45,21 @@ cmake --build build/nano --target nano -j1
 ./build/nano/nano --device cpu --threads 6 --timing boundary input.wav
 ```
 
-### CUDA, experimental SM75 packed Q8
+### CUDA, portable packed Q8
 
-Use an existing compatible pack from [the setup guide](docs/getting-started.md#packed-cuda-q8). The build option and runtime selector are independent; leaving either off preserves stock behavior.
+Use an existing compatible pack from [the setup guide](docs/getting-started.md#packed-cuda-q8). The default build contains SM75 native code and forward-compatible compute75 PTX. Runtime dispatch automatically selects the qualified optimized path or the stock baseline.
 
 ```bash
-cmake -S native/nano -B build/nano-sm75 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake -S native/nano -B build/nano-portable -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DNANO_CUDA=ON -DNANO_CUDA_FP32=ON -DNANO_VULKAN=OFF \
-  -DNANO_CPU_GROUPED_Q8=OFF -DNANO_CUDA_SM75_EXPERIMENT=ON
-cmake --build build/nano-sm75 --target nano -j1
-OPENBLAS_NUM_THREADS=1 NANO_CUDA_SM75=1 ./build/nano-sm75/nano \
+  -DNANO_CPU_GROUPED_Q8=OFF
+cmake --build build/nano-portable --target nano -j1
+OPENBLAS_NUM_THREADS=1 ./build/nano-portable/nano \
   --device cuda --threads 1 --cuda-q8 build/nano-q8/nano-q8.safetensors \
   --language en --mode verbatim --timing boundary input.wav
 ```
 
-Stock CPU/CUDA and experimental Vulkan are described in [setup](docs/getting-started.md); native [resident JSONL API](docs/getting-started.md#resident-requests) is available for integrations. The SM75 selector targets the tested **GTX 1650 Ti**; performance and support are not generalized to every NVIDIA device.
+Stock CPU/CUDA and experimental Vulkan are described in [setup](docs/getting-started.md); native [resident JSONL API](docs/getting-started.md#resident-requests) is available for integrations. See [NVIDIA CUDA portability](docs/cuda-portability.md) for capability eligibility, explicit device selection, architecture targets and stock/experimental mode controls. Runtime speed and correctness remain hardware-qualified, not universal.
 
 ## Nano Studio
 
@@ -82,6 +82,7 @@ python3 -m venv .venv/tui
 | Guide | Purpose |
 |---|---|
 | [Architecture & source map](docs/README.md) | Follow frontend, model, encoder, decoder and alignment implementation. |
+| [CUDA portability](docs/cuda-portability.md) | Device/architecture selection, optimized default policy and qualification gates. |
 | [SM75 experiment](docs/cuda-attention96-experiment.md) | Matched measurements, exactness gates, hardware evidence and rejected directions. |
 | [Branch audit](docs/branch-audit.md) | Local branch states, integration dependencies, independent alternatives and release gates. |
 | [Benchmark methodology](docs/benchmarks.md) | Timing definitions, pinned workloads, artifact verification and reproduction. |

@@ -1,4 +1,4 @@
-// Included by cuda.cu inside nano's private namespace. SM75, no tensor cores.
+// Included by cuda.cu inside nano's private namespace. Packed Q8 CUDA-core path; SM75-derived kernels are capability gated.
 // Two physical views of GGUF Q8_0, chosen once by pack_cuda_q8.py.
 struct Q8View {
     const int8_t* q;
@@ -373,22 +373,10 @@ class Q8Engine {
     }
 
 #ifdef NANO_CUDA_SM75_EXPERIMENT
-    // Read once, before graph capture. The graph always replays the same kernels.
-    enum class Mode { Stock, All, R4, Warp, Norm, Self, Gelu, Prompt, Proj };
-    const Mode mode = [] {
-        const char* s = std::getenv("NANO_CUDA_SM75");
-        if (!s || !std::strcmp(s,"0")) return Mode::Stock;
-        if (!std::strcmp(s,"1")) return Mode::All;
-        if (!std::strcmp(s,"r4")) return Mode::R4;
-        if (!std::strcmp(s,"warp")) return Mode::Warp;
-        if (!std::strcmp(s,"norm")) return Mode::Norm;
-        if (!std::strcmp(s,"self")) return Mode::Self;
-        if (!std::strcmp(s,"gelu")) return Mode::Gelu;
-        if (!std::strcmp(s,"prompt")) return Mode::Prompt;
-        if (!std::strcmp(s,"proj")) return Mode::Proj;
-        std::fprintf(stderr,"Unknown NANO_CUDA_SM75 mode, using stock kernels\n");
-        return Mode::Stock;
-    }();
+    // Backend chooses this once from the actual device, before model upload
+    // or graph capture. A resident process never changes its kernel policy.
+    using Mode = cuda_policy::Mode;
+    Mode mode = Mode::Stock;
     size_t warp_calls = 0, warp_long = 0, warp_disabled = 0, warp_no_lt = 0;
     size_t norm_submissions = 0, self_submissions = 0, gelu_calls = 0;
     size_t prompt_groups = 0, proj_submissions = 0;
@@ -417,10 +405,7 @@ public:
     ~Q8Engine() {
 #ifdef NANO_CUDA_SM75_EXPERIMENT
         if (matrices && mode != Mode::Stock) {
-            const char* requested = mode == Mode::All ? "all" : mode == Mode::R4 ? "r4" :
-                                    mode == Mode::Warp ? "warp" : mode == Mode::Norm ? "norm" :
-                                    mode == Mode::Self ? "self" : mode == Mode::Gelu ? "gelu" :
-                                    mode == Mode::Prompt ? "prompt" : "proj";
+            const char* requested = cuda_policy::mode_name(mode);
             std::fprintf(stderr,"CUDA SM75 requested=%s warp_calls=%zu warp_long=%zu warp_disabled=%zu "
                                 "warp_no_lt=%zu norm_submissions=%zu self_submissions=%zu gelu_calls=%zu "
                                 "prompt_groups=%zu proj_submissions=%zu r4_outside_1_512=%zu "
@@ -437,6 +422,11 @@ public:
     }
 
 #ifdef NANO_CUDA_SM75_EXPERIMENT
+    void configure_mode(Mode selected) {
+        if (matrices) throw std::logic_error("CUDA Q8 mode must be chosen before weight upload");
+        mode = selected;
+    }
+
     bool warp_requested() const { return mode == Mode::All || mode == Mode::Warp; }
 
     void record_softmax(bool used, int rows, bool online) {

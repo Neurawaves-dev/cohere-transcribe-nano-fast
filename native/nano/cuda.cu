@@ -1,4 +1,5 @@
 #include "nano.hpp"
+#include "cuda_policy.hpp"
 
 #include <cublas_v2.h>
 #include <cublasLt.h>
@@ -1244,22 +1245,49 @@ public:
     Backend() {
         int count = 0;
         check(cudaGetDeviceCount(&count), "enumerate CUDA devices");
+        std::vector<cuda_policy::Device> visible;
+        visible.reserve(static_cast<std::size_t>(count));
         for (int i = 0; i < count; ++i) {
             cudaDeviceProp properties{};
             check(cudaGetDeviceProperties(&properties, i), "read CUDA device properties");
-            const std::string name = properties.name;
-            if (properties.major == 7 && properties.minor == 5 && name.find("GeForce GTX 1650 Ti") != std::string::npos) {
-                if (device >= 0) {
-                    throw std::runtime_error("multiple CUDA GTX 1650 Ti devices are visible; select one with CUDA_VISIBLE_DEVICES");
-                }
-                device = i;
-                device_name = name;
-            }
+            int compute_mode = 0;
+            check(cudaDeviceGetAttribute(&compute_mode, cudaDevAttrComputeMode, i),
+                  "read CUDA device compute mode");
+            visible.push_back({i, properties.name, properties.major, properties.minor,
+                properties.warpSize, properties.maxThreadsPerBlock,
+                properties.sharedMemPerBlock, compute_mode == cudaComputeModeProhibited});
         }
-        if (device < 0) {
-            throw std::runtime_error("CUDA backend requires a visible NVIDIA GeForce GTX 1650 Ti with compute capability 7.5");
-        }
-        check(cudaSetDevice(device), "select GTX 1650 Ti CUDA device");
+        // CUDA enumerates only process-visible ordinals (including CUDA_VISIBLE_DEVICES).
+        // Never accidentally choose a different compatible GPU on a multi-GPU host.
+        device = cuda_policy::select_device(visible, std::getenv("NANO_CUDA_DEVICE"));
+        const auto& selected = visible.at(static_cast<std::size_t>(device));
+        device_name = selected.name;
+        device_major = selected.major;
+        device_minor = selected.minor;
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        constexpr bool built_optimized = true;
+#else
+        constexpr bool built_optimized = false;
+#endif
+        const auto decision = cuda_policy::decide_mode(selected, built_optimized,
+                                                       std::getenv("NANO_CUDA_SM75"));
+        check(cudaSetDevice(device), "select Nano CUDA device");
+        // Probe an actual device kernel image before loading a model. In particular,
+        // a user-selected real-only build may not contain code for this device.
+        cudaFuncAttributes attributes{};
+        check(cudaFuncGetAttributes(&attributes, convert_to_half),
+              "load Nano CUDA kernel (check CMAKE_CUDA_ARCHITECTURES and driver/PTX support)");
+        std::size_t free_memory = 0, total_memory = 0;
+        check(cudaMemGetInfo(&free_memory, &total_memory), "read selected CUDA device memory");
+#ifdef NANO_CUDA_SM75_EXPERIMENT
+        q8.configure_mode(decision.mode);
+#endif
+        std::fprintf(stderr,
+            "CUDA selected device=\"%s\" visible_ordinal=%d sm=%d%d free_mib=%zu total_mib=%zu "
+            "optimized_built=%d requested=%s mode=%s reason=\"%s\"\n",
+            device_name.c_str(), device, device_major, device_minor,
+            free_memory >> 20, total_memory >> 20, int(built_optimized), decision.request,
+            cuda_policy::mode_name(decision.mode), decision.reason);
         check(cublasCreate(&blas), "create CUDA cuBLAS handle");
         const char* lt_env = std::getenv("NANO_CUDA_LT");
         use_lt = !(lt_env && lt_env[0] == '0' && lt_env[1] == '\0');
@@ -1310,8 +1338,9 @@ public:
                          boundary_patch_calls, boundary_input_bytes, 4 * boundary_input_bytes);
         }
         std::fprintf(stderr,
-                     "CUDA linear device=\"%s\" sm=75 gemm=%zu matvec=%zu cpu_fallback=%zu tensors=%zu fp16_weight_bytes=%zu\n",
-                     device_name.c_str(), gemm_calls, matvec_calls, fallback_calls, weights.size(), weight_bytes);
+                     "CUDA linear device=\"%s\" sm=%d%d gemm=%zu matvec=%zu cpu_fallback=%zu tensors=%zu fp16_weight_bytes=%zu\n",
+                     device_name.c_str(), device_major, device_minor,
+                     gemm_calls, matvec_calls, fallback_calls, weights.size(), weight_bytes);
         cudaSetDevice(device);
         for (auto& kv : lt_attn_arms) {
             LtAttnArm& arm = kv.second;
@@ -3452,6 +3481,7 @@ public:
     }
 
     int device = -1;
+    int device_major = 0, device_minor = 0;
     std::string device_name;
     cublasHandle_t blas = nullptr;
     cublasLtHandle_t lt = nullptr;

@@ -78,8 +78,7 @@ def verify_pack(source, pack):
 def run_requests(binary, pack, requests, **overrides):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
     env.update(OPENBLAS_NUM_THREADS="1", **overrides)
-    if SM75:
-        env["NANO_CUDA_SM75"] = "1"
+    env["NANO_CUDA_SM75"] = "1" if SM75 else "0"
     result = subprocess.run([str(binary), "--model", str(MODEL), "--cuda-q8", str(pack),
                              "--threads", "1", "--device", "cuda", "--jsonl"],
                             env=env, text=True, capture_output=True, timeout=60,
@@ -179,8 +178,7 @@ def verify_truncated_pack(binary, pack):
         require(damaged.stat().st_size == logical_size, "bad sparse fixture size")
         env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
         env["OPENBLAS_NUM_THREADS"] = "1"
-        if SM75:
-            env["NANO_CUDA_SM75"] = "1"
+        env["NANO_CUDA_SM75"] = "1" if SM75 else "0"
         result = subprocess.run([str(binary), "--model", str(MODEL), "--cuda-q8", str(damaged),
                                  "--threads", "1", "--device", "cuda", "--jsonl"],
                                 env=env, text=True, capture_output=True, timeout=60,
@@ -272,8 +270,7 @@ def verify_shapes(binary, pack):
         for graph in ("1", "0"):
             env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
             env.update(OPENBLAS_NUM_THREADS="1", NANO_CUDA_Q8_GRAPH=graph)
-            if SM75:
-                env["NANO_CUDA_SM75"] = "1"
+            env["NANO_CUDA_SM75"] = "1" if SM75 else "0"
             result = subprocess.run([str(binary), "--model", str(directory), "--cuda-q8", str(pack),
                                      "--threads", "1", "--device", "cuda", "--jsonl"],
                                     env=env, text=True, capture_output=True, timeout=60,
@@ -293,7 +290,7 @@ def verify_shapes(binary, pack):
                     print("SM75 grouped prefill, 9 captures and 539 replays")
             if SM75:
                 # Match the stock control even at the synthetic 512-position limit.
-                del env["NANO_CUDA_SM75"]
+                env["NANO_CUDA_SM75"] = "0"
                 control = subprocess.run(result.args, env=env, text=True, capture_output=True, timeout=60,
                                          input="".join(json.dumps(r)+"\n" for r in requests))
                 require(control.returncode == 0, control.stderr)
