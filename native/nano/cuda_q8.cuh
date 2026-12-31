@@ -398,12 +398,7 @@ class Q8Engine {
     bool use_r4(int m) {
         if (mode != Mode::All && mode != Mode::R4) return false;
         if (m < 1 || m > 512) { ++r4_fallbacks; return false; }
-        // At two or three tiles with <=32 live rows in the last tile,
-        // the stock half-tile path wins. Keep its original packing too.
-        if ((m >= 65 && m <= 96) || (m >= 129 && m <= 160)) {
-            ++r4_short_tails;
-            return false;
-        }
+        if (m%64 && m%64 <= 32) ++r4_short_tails;
         ++r4_calls[m];
         return true;
     }
@@ -557,7 +552,7 @@ public:
             const auto a = pack_r4<Op != Q8Op::Residual>(x,gain,m);
             launch_q8_r4<Op>(a,m,p,b,c);
             check(cudaGetLastError(), "launch four-row CUDA Q8 encoder projection");
-            ++tiles;
+            tiles += (m >= 257 && m%64 && m%64 <= 32) ? 2 : 1;
             return;
         }
 #endif
@@ -575,7 +570,7 @@ public:
             check(cudaGetLastError(), "launch four-row CUDA Q8 gate/up");
             launch_q8_r4<Q8Op::Residual>(hidden,m,{view(down,true),db,x},{},{},{},scale);
             check(cudaGetLastError(), "launch four-row CUDA Q8 down projection");
-            tiles += 2;
+            tiles += (m >= 257 && m%64 && m%64 <= 32) ? 4 : 2;
             return;
         }
 #endif

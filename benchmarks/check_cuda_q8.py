@@ -23,6 +23,7 @@ AUDIO = MODEL / "tests/audio/en_us-1852__row_000300.wav"
 REFERENCE = ROOT / "benchmarks/runs/native/cpu-pack-143.jsonl"
 BUILD = ROOT / "build/nano-q8"
 Q8_PACK_BYTES = 469319680
+SM75 = False
 
 
 def require(condition, message):
@@ -77,6 +78,8 @@ def verify_pack(source, pack):
 def run_requests(binary, pack, requests, **overrides):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
     env.update(OPENBLAS_NUM_THREADS="1", **overrides)
+    if SM75:
+        env["NANO_CUDA_SM75"] = "1"
     result = subprocess.run([str(binary), "--model", str(MODEL), "--cuda-q8", str(pack),
                              "--threads", "1", "--device", "cuda", "--jsonl"],
                             env=env, text=True, capture_output=True, timeout=60,
@@ -176,6 +179,8 @@ def verify_truncated_pack(binary, pack):
         require(damaged.stat().st_size == logical_size, "bad sparse fixture size")
         env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
         env["OPENBLAS_NUM_THREADS"] = "1"
+        if SM75:
+            env["NANO_CUDA_SM75"] = "1"
         result = subprocess.run([str(binary), "--model", str(MODEL), "--cuda-q8", str(damaged),
                                  "--threads", "1", "--device", "cuda", "--jsonl"],
                                 env=env, text=True, capture_output=True, timeout=60,
@@ -229,6 +234,8 @@ def verify_runtime(binary, pack):
         stats = re.search(r"captures=(\d+) replays=(\d+) token_reads=(\d+) handoffs=(\d+)", trace)
         require(stats, "missing Q8 decoder trace")
         captures, replays, reads, handoffs = map(int, stats.groups())
+        if SM75:
+            require("CUDA SM75 requested=all " in trace and "prompt_groups=6 " in trace, trace)
         require(handoffs == 6 and reads > 0, "encoder handoff or token reads missing")
         require((captures == 2 and replays > 100) if graph == "1" else (captures == replays == 0),
                 "incorrect graph dispatch or cache reuse")
@@ -265,6 +272,8 @@ def verify_shapes(binary, pack):
         for graph in ("1", "0"):
             env = {k: v for k, v in os.environ.items() if not k.startswith("NANO_")}
             env.update(OPENBLAS_NUM_THREADS="1", NANO_CUDA_Q8_GRAPH=graph)
+            if SM75:
+                env["NANO_CUDA_SM75"] = "1"
             result = subprocess.run([str(binary), "--model", str(directory), "--cuda-q8", str(pack),
                                      "--threads", "1", "--device", "cuda", "--jsonl"],
                                     env=env, text=True, capture_output=True, timeout=60,
@@ -276,7 +285,20 @@ def verify_shapes(binary, pack):
             require(texts[1] == texts[-1], "stale cache after context switch")
             if graph == "1":
                 # Two graphs each for cross buckets 1 and 2, five for bucket 3.
-                require("captures=9 replays=559 " in result.stderr, result.stderr)
+                # One prefill replay replaces five single-position replays per request.
+                expected = 539 if SM75 else 559
+                require(f"captures=9 replays={expected} " in result.stderr, result.stderr)
+                if SM75:
+                    require("prompt_groups=5 " in result.stderr, result.stderr)
+                    print("SM75 grouped prefill, 9 captures and 539 replays")
+            if SM75:
+                # Match the stock control even at the synthetic 512-position limit.
+                del env["NANO_CUDA_SM75"]
+                control = subprocess.run(result.args, env=env, text=True, capture_output=True, timeout=60,
+                                         input="".join(json.dumps(r)+"\n" for r in requests))
+                require(control.returncode == 0, control.stderr)
+                require([json.loads(r)["text"] for r in control.stdout.splitlines()] == texts,
+                        "SM75 output changed at a shape boundary")
             outputs.append(texts)
         require(outputs[0] == outputs[1], "graph mismatch at a shape boundary")
         print("shape stress passed, including the 512-position context and graph reuse after shape changes")
@@ -290,7 +312,12 @@ if __name__ == "__main__":
     parser.add_argument("--gguf", type=Path, default=DEFAULT_GGUF)
     parser.add_argument("--pack-only", action="store_true")
     parser.add_argument("--shapes", action="store_true", help="also run synthetic cursor and frame-tail checks")
+    parser.add_argument("--sm75", action="store_true", help="require the opt-in SM75 packed kernels")
+    parser.add_argument("--asset-root", type=Path, default=ROOT, help="checkout with the public model fixtures")
     args = parser.parse_args()
+    SM75 = args.sm75
+    MODEL = args.asset_root / "models/cohere-transcribe-2.0-nano"
+    AUDIO = MODEL / "tests/audio/en_us-1852__row_000300.wav"
     verify_pack(args.gguf, args.pack)
     if not args.pack_only:
         verify_runtime(args.binary, args.pack)

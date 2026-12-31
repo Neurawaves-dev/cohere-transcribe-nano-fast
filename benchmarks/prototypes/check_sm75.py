@@ -27,17 +27,28 @@ def digest(path):
 
 
 def fixtures(asset_root):
-    manifest = json.loads((ROOT / "benchmarks/manifests/cohere-nano-local-28.json").read_text())
+    manifest = json.loads(
+        (ROOT / "benchmarks/manifests/cohere-nano-local-28.json").read_text()
+    )
     metadata = asset_root / manifest["source_samples_json"]
-    require(digest(metadata) == manifest["source_samples_json_sha256"], "sample metadata changed")
+    require(
+        digest(metadata) == manifest["source_samples_json_sha256"],
+        "sample metadata changed",
+    )
     samples = {s["sample_id"]: s for s in json.loads(metadata.read_text())["samples"]}
     require(len(manifest["samples"]) == 28, "expected the public 28")
     for row in manifest["samples"]:
         name = row["sample_id"]
         path = asset_root / row["audio_path"]
-        require(digest(path) == row["audio_sha256"] == samples[name]["audio_sha256"], name)
+        require(
+            digest(path) == row["audio_sha256"] == samples[name]["audio_sha256"], name
+        )
         expected = samples[name]["outputs"]["verbatim"]["transcript"]
-        yield name, dict(audio=str(path), language=row["language"], mode="verbatim"), expected
+        yield (
+            name,
+            dict(audio=str(path), language=row["language"], mode="verbatim"),
+            expected,
+        )
 
 
 def extra_cases(directory, english):
@@ -69,7 +80,9 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
         env["NANO_CUDA_SM75"] = mode
     if controls:
         env.update(controls)
-    requests = "".join(json.dumps(dict(req, progress_id=name)) + "\n" for name, req, _ in cases)
+    requests = "".join(
+        json.dumps(dict(req, progress_id=name)) + "\n" for name, req, _ in cases
+    )
     proc = subprocess.run(
         [
             binary,
@@ -98,14 +111,18 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
     for line in proc.stderr.splitlines():
         if line.startswith("NANO_PROGRESS "):
             event = json.loads(line.removeprefix("NANO_PROGRESS "))
-            require(event["protocol"] == "nano-progress-v1", "unexpected progress protocol")
+            require(
+                event["protocol"] == "nano-progress-v1", "unexpected progress protocol"
+            )
             if "request_id" in event:
                 events.setdefault(event["request_id"], []).append(event)
             else:
                 start.append(event["phase"])
     require(start[:2] == ["load", "ready"], "missing startup progress")
-    trace = next((line for line in proc.stderr.splitlines() if line.startswith("CUDA SM75 ")), "")
-    if mode in ("1", "norm", "r4", "warp"):
+    trace = next(
+        (line for line in proc.stderr.splitlines() if line.startswith("CUDA SM75 ")), ""
+    )
+    if mode in ("1", "norm", "r4", "warp", "self", "gelu", "proj", "prompt"):
         require(trace, "missing dispatch evidence")
         if mode in ("1", "norm"):
             require(re.search(r"norm_submissions=[1-9]", trace), trace)
@@ -114,11 +131,25 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
         if mode in ("1", "warp"):
             field = "warp_no_lt" if controls else "warp_calls"
             require(re.search(field + r"=[1-9]", trace), trace)
+        for selector, field in {
+            "self": "self_submissions",
+            "gelu": "gelu_calls",
+            "proj": "proj_submissions",
+            "prompt": "prompt_groups",
+        }.items():
+            if mode in ("1", selector):
+                require(re.search(field + r"=[1-9]", trace), trace)
         if mode == "1" and any(name == "35s" for name, _, _ in cases):
             require(re.search(r"warp_long=[1-9]", trace), trace)
+            require(re.search(r"r4_short_tails=[1-9]", trace), trace)
     else:
         require(not trace, "unexpected experimental dispatch")
-    label = {"mode": mode, "graph": graph, "controls": controls, "binary_sha256": digest(binary)}
+    label = {
+        "mode": mode,
+        "graph": graph,
+        "controls": controls,
+        "binary_sha256": digest(binary),
+    }
     print(json.dumps(dict(type="process", dispatch=trace, **label)), file=output)
     results = {}
     for (name, req, expected), row in zip(cases, rows, strict=True):
@@ -136,17 +167,26 @@ def run(binary, model, pack, mode, graph, cases, output, controls=None):
         phases = [e["phase"] for e in events[name]]
         require("audio_ready" in phases and phases[-1] == "output", (name, phases))
         chunks = [e for e in events[name] if e["phase"] == "chunk_ready"]
-        require(len(chunks) == row["audio_chunks"] == (2 if name == "multi" else 1), name)
+        require(
+            len(chunks) == row["audio_chunks"] == (2 if name == "multi" else 1), name
+        )
         if "align" not in req:
             require(phases.count("decoder") == len(chunks), name)
             require(all("text" in event for event in chunks), name)
             if len(chunks) == 1:
                 require(chunks[0]["text"] == row["text"], name)
             else:
-                require(" ".join(c["text"] for c in chunks if c["text"]) == row["text"], name)
+                require(
+                    " ".join(c["text"] for c in chunks if c["text"]) == row["text"],
+                    name,
+                )
         else:
             require("decoder" not in phases and req["align"] == row["text"], name)
-        require(bool(row["chunks"]) == (req["timing"] != "none" and bool(row["text"].strip())), name)
+        require(
+            bool(row["chunks"])
+            == (req["timing"] != "none" and bool(row["text"].strip())),
+            name,
+        )
         for word in row["chunks"]:
             left, right = word["timestamp"]
             require(0 <= left <= right <= row["audio_seconds"] + 1e-5, name)
@@ -195,27 +235,41 @@ def main():
         cases = []
         for mode in ("none", "boundary", "ctc", "forced"):
             for name, req, expected in samples:
-                opts = dict(timing=mode) if mode != "forced" else dict(timing="boundary", align=expected)
+                opts = (
+                    dict(timing=mode)
+                    if mode != "forced"
+                    else dict(timing="boundary", align=expected)
+                )
                 cases.append((mode + "/" + name, dict(req, **opts), expected))
         extras = list(extra_cases(Path(tmp), english))
         cases.extend(extras)
         stock = run(args.binary, model, args.pack, "0", 1, cases, output)
-        require(stock["again"] == stock["boundary/en_us-1852__row_000300"], "stale stock state")
+        require(
+            stock["again"] == stock["boundary/en_us-1852__row_000300"],
+            "stale stock state",
+        )
 
         def verify(selector, graph, subset, binary=args.binary, controls=None):
-            actual = run(binary, model, args.pack, selector, graph, subset, output, controls)
+            actual = run(
+                binary, model, args.pack, selector, graph, subset, output, controls
+            )
             mismatches = [name for name in actual if stock[name] != actual[name]]
-            print(f"mode={selector} graph={graph} n={len(subset)} mismatch={mismatches}", flush=True)
+            print(
+                f"mode={selector} graph={graph} n={len(subset)} mismatch={mismatches}",
+                flush=True,
+            )
             require(not mismatches, "stock output changed")
 
         verify("1", 1, cases)
         focused = [
-            case for case in cases if case[0].endswith(("en_us-1852__row_000300", "ar_eg-1672__row_000408"))
+            case
+            for case in cases
+            if case[0].endswith(("en_us-1852__row_000300", "ar_eg-1672__row_000408"))
         ]
         verify("1", 0, focused + extras)
         verify(None, 1, focused, args.compiled_off)
         verify(None, 1, focused)
-        for mode in ("r4", "warp", "norm"):
+        for mode in ("r4", "warp", "norm", "self", "gelu", "proj", "prompt"):
             verify(mode, 1, focused)
         verify(
             "warp",
@@ -224,7 +278,9 @@ def main():
             controls={"NANO_CUDA_ATTN_LT": "0"},
         )
         counts = {
-            mode: sum(stock[mode + "/" + name]["text"] == ref for name, _, ref in samples)
+            mode: sum(
+                stock[mode + "/" + name]["text"] == ref for name, _, ref in samples
+            )
             for mode in ("none", "boundary", "ctc")
         }
         print(

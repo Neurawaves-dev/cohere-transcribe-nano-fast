@@ -60,19 +60,21 @@ __global__ void q8_r4_pack768(const float4* x, const float4* gain, Q8Rows4 out, 
     out.q[blockIdx.x*192+t] = make_int4(words[0],words[1],words[2],words[3]);
 }
 
-// A 64x64 tile, four frames x four columns per thread. Launch grid.x in
+// A 32x64 or 64x64 tile, four frames x four columns per thread. Launch grid.x in
 // groups of four column tiles. Each group traverses all frames before
 // moving to the next panel, reusing the same weights across nearby CTAs.
-template<Q8Op Op>
-__global__ __launch_bounds__(256,3)
+template<Q8Op Op, int Height = 64>
+__global__ __launch_bounds__(Height*4, (Height == 32 ? 5 : 3))
 void q8_r4_tile(Q8Rows4 a, int rows, Q8Projection p0, Q8Projection p1,
-                Q8Projection p2, Q8Rows4 next, float residual_scale) {
+                Q8Projection p2, Q8Rows4 next, float residual_scale, int first_row = 0) {
     constexpr bool pair = Op == Q8Op::SwiGLU || Op == Q8Op::GLU;
     static_assert(pair || Op == Q8Op::QKV || Op == Q8Op::Residual);
-    constexpr int pitch = 68;
-    __shared__ __align__(16) int tile[2][2*8*pitch];
+    static_assert(Height == 32 || Height == 64);
+    constexpr int pitch = 68, apitch = Height+4;
+    __shared__ __align__(16) int tile[2][8*(pitch+apitch)];
     const int t = threadIdx.x, tx = t & 15, ty = t / 16;
-    const int m = (blockIdx.x/4)*64, row = m + ty*4;
+    const int m = (Height == 32 ? first_row : 0) + (blockIdx.x/4)*Height;
+    const int row = m + ty*4;
     const int panel = blockIdx.y*4 + (blockIdx.x & 3);
     Q8Projection p = p0;
     if constexpr (Op == Q8Op::QKV) p = blockIdx.z == 0 ? p0 : (blockIdx.z == 1 ? p1 : p2);
@@ -82,20 +84,23 @@ void q8_r4_tile(Q8Rows4 a, int rows, Q8Projection p0, Q8Projection p1,
     int wcol = col;
     if constexpr (Op == Q8Op::GLU) if (tx >= 8) wcol += n/2;
 
-    // Lower four warps load weights, upper four load activation quads.
+    // Four warps load weights. In the short tile the first two warps
+    // also load activations. The full tile has four dedicated loaders.
     // Clamp only unused quads. Their results never reach a live output.
     // Padding by four words separates the eight transposed int4 stores.
-    const int local = t & 127;
+    const int local = t & (2*Height-1);
     const int quad = min(m/4 + local/8, (rows-1)/4);
     const int* bq = reinterpret_cast<const int*>(p.w.q) + (ty&7)*n + wcol;
-    const int4* src = t < 128 ? reinterpret_cast<const int4*>(bq)
-                              : a.q + quad*(a.k/4) + (local&7);
+    const int4* aq = a.q + quad*(a.k/4) + (local&7);
+    const int4* src = t < 128 ? reinterpret_cast<const int4*>(bq) : aq;
     const int step = t < 128 ? n*2 : 8;
-    const int slot = t < 128 ? ty*pitch + tx*4 : (8+(local&7))*pitch + (local/8)*4;
+    const int aslot = 8*pitch + (local&7)*apitch + (local/8)*4;
+    const int slot = t < 128 ? ty*pitch + tx*4 : aslot;
     const float* dx0 = a.d + min(row, (rows-1)&~3);
     const uint2* dw0 = reinterpret_cast<const uint2*>(p.w.d + wcol);
     const int groups = a.k/32;
-    int4 codes = __ldg(src);
+    int4 codes = __ldg(src), extra;
+    if constexpr (Height == 32) if (t < 64) extra = __ldg(aq);
     float acc[4][4] = {};
     #pragma unroll 2
     for (int g = 0; g < groups; ++g) {
@@ -103,13 +108,19 @@ void q8_r4_tile(Q8Rows4 a, int rows, Q8Projection p0, Q8Projection p1,
         const float4 d = __ldg(reinterpret_cast<const float4*>(dx0 + g*a.pitch));
         const uint2 s = __ldg(dw0 + g*(n/4));
         *reinterpret_cast<int4*>(bank + slot) = codes;
-        if (g+1 < groups) codes = __ldg(src + (g+1)*step);
+        if constexpr (Height == 32) {
+            if (t < 64) *reinterpret_cast<int4*>(bank + aslot) = extra;
+        }
+        if (g+1 < groups) {
+            codes = __ldg(src + (g+1)*step);
+            if constexpr (Height == 32) if (t < 64) extra = __ldg(aq + (g+1)*8);
+        }
         // This also retires all readers of the previous bank before reuse.
         __syncthreads();
         int dot[4][4] = {};
         #pragma unroll
         for (int k = 0; k < 8; ++k) {
-            const int4 av = *reinterpret_cast<const int4*>(bank + (8+k)*pitch + ty*4);
+            const int4 av = *reinterpret_cast<const int4*>(bank + 8*pitch + k*apitch + ty*4);
             const int4 bv = *reinterpret_cast<const int4*>(bank + k*pitch + tx*4);
             const int x[] = {av.x,av.y,av.z,av.w}, w[] = {bv.x,bv.y,bv.z,bv.w};
             #pragma unroll
@@ -179,6 +190,18 @@ template<Q8Op Op>
 inline void launch_q8_r4(Q8Rows4 a, int rows, Q8Projection p, Q8Projection b = {}, Q8Projection c = {},
                          Q8Rows4 next = {}, float scale = 1.f) {
     const int panels = Op == Q8Op::SwiGLU ? p.w.n/32 : p.w.n/64;
-    const dim3 grid(4*((rows+63)/64), panels/4, Op == Q8Op::QKV ? 3 : 1);
-    q8_r4_tile<Op><<<grid,256>>>(a,rows,p,b,c,next,scale);
+    const int depth = Op == Q8Op::QKV ? 3 : 1;
+    const int tail = rows%64;
+    if (tail && tail <= 32) {
+        // A separate tail launch pays for itself only after four full
+        // tiles. For shorter inputs issue a single grid of 32-row CTAs.
+        const int bulk = rows < 257 ? 0 : rows-tail;
+        if (bulk)
+            q8_r4_tile<Op><<<dim3(4*(bulk/64),panels/4,depth),256>>>(a,rows,p,b,c,next,scale);
+        const dim3 grid(4*((rows-bulk+31)/32),panels/4,depth);
+        q8_r4_tile<Op,32><<<grid,128>>>(a,rows,p,b,c,next,scale,bulk);
+    } else {
+        const dim3 grid(4*((rows+63)/64),panels/4,depth);
+        q8_r4_tile<Op><<<grid,256>>>(a,rows,p,b,c,next,scale);
+    }
 }
