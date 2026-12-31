@@ -1,0 +1,42 @@
+resource arm=R4-rms regs=46 shared_bytes=96 local_bytes=0 active_blocks=5 warps=30
+resource arm=R4-quant regs=34 shared_bytes=0 local_bytes=0 active_blocks=5 warps=30
+resource arm=R4-SwiGLU regs=128 shared_bytes=8704 local_bytes=0 active_blocks=4 warps=16
+resource arm=R4-GLU regs=128 shared_bytes=8704 local_bytes=0 active_blocks=4 warps=16
+resource arm=R4-QKV regs=128 shared_bytes=8704 local_bytes=0 active_blocks=4 warps=16
+resource arm=R4-residual regs=127 shared_bytes=8704 local_bytes=0 active_blocks=4 warps=16
+resource arm=R4-32-SwiGLU regs=96 shared_bytes=6656 local_bytes=0 active_blocks=5 warps=20
+resource arm=R4-32-residual regs=96 shared_bytes=6656 local_bytes=0 active_blocks=5 warps=20
+resource arm=norm regs=32 shared_bytes=16 local_bytes=0 active_blocks=8 warps=32
+decoder_norm exact=128
+projection_mix frames=1 exact=1
+projection_mix frames=2 exact=1
+projection_mix frames=3 exact=1
+projection_mix frames=4 exact=1
+projection_mix frames=7 exact=1
+projection_mix frames=15 exact=1
+projection_mix frames=16 exact=1
+projection_mix frames=17 exact=1
+projection_mix frames=31 exact=1
+projection_mix frames=32 exact=1
+projection_mix frames=33 exact=1
+projection_mix frames=63 exact=1
+projection_mix frames=64 exact=1
+projection_mix frames=65 exact=1
+projection_mix frames=95 exact=1
+projection_mix frames=96 exact=1
+projection_mix frames=97 exact=1
+projection_mix frames=125 exact=1
+projection_mix frames=126 exact=1
+projection_mix frames=129 exact=1
+projection_mix frames=255 exact=1
+projection_mix frames=257 exact=1
+projection_mix frames=313 exact=1
+projection_mix frames=315 exact=1
+projection_mix frames=321 exact=1
+projection_mix frames=383 exact=1
+projection_mix frames=384 exact=1
+projection_mix frames=385 exact=1
+projection_mix frames=438 exact=1
+projection_mix frames=511 exact=1
+projection_mix frames=512 exact=1
+PASS exact SM75 packed projections and normalization

@@ -2,6 +2,8 @@
 
 [Home](../README.md) · [Setup](getting-started.md) · [Audit](repository-audit.md) · [Optimization contributions and latency accounting](optimization-results.md)
 
+[Experimental SM75 packed Q8 results and reproduction](cuda-attention96-experiment.md) cover the opt-in GTX 1650 Ti kernels and their stock controls.
+
 ## Read a result
 
 Native engine RTFx: `audio_seconds / inference_s`, including read/split/frontend/encoder/decoder/requested alignment, excluding load and response delivery. Wall RTFx: client-observed request interval, including cold load when applicable. Corpus aggregate: Σ duration / Σ per-clip median warm wall latency.

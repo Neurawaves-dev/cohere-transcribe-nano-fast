@@ -1,0 +1,34 @@
+n, sum_ms, median_us, kernel and grid
+ 144   46.439  314.822 q8_r4_tile op=2ELi64 20 18 1 128
+ 792   30.327   38.387 q8_sm75_projILNS0_4Q8MVE3ELi1024ELb1ELi1 1536 1 1 128
+ 216   29.730  165.832 q8_r4_tile op=1ELi64 20 3 1 128
+ 198   19.784   99.903 q8_matvecILNS0_4Q8MVE0ELi1024ELb1 4096 1 1 128
+ 792   19.570   25.208 q8_matvecILNS0_4Q8MVE1ELi3072ELb0 256 1 1 128
+  27   18.465  566.370 volta_sgemm_32x128_tn 8 21 1 256
+1584   16.611   10.748 q8_matvecILNS0_4Q8MVE1ELi1024ELb0 256 1 1 128
+  72   11.756  159.323 q8_r4_tile op=4ELi64 20 3 3 128
+ 837   11.666   14.107 q8_cross128ILi3 24 1 1 512
+ 792   11.467   14.491 q8_sm75_projILNS0_4Q8MVE2ELi1024ELb1ELi1 512 1 1 128
+  72   10.740  146.127 volta_sgemm_32x128_tn 11 3 8 256
+  72    9.350  127.493 volta_sgemm_64x64_nn 2 6 8 64
+  72    8.412  114.186 q8_r4_tile op=3ELi64 20 6 1 128
+ 216    7.518   42.450 q8_r4_tile op=1ELi32 4 3 1 128
+ 144    7.417   50.351 q8_r4_tile op=2ELi32 4 18 1 128
+ 837    6.910    8.189 q8_sm75_self_oneILb1 8 1 1 512
+  72    6.857   93.233 q8_tile op=1 12 6 1 256
+ 792    6.564    8.317 q8_sm75_projILNS0_4Q8MVE0ELi1024ELb1ELi1 256 1 1 128
+2724    5.557    2.079 q8_sm75_normEPKfPfS2_ 1 1 1 128
+   3    5.231 1670.895 volta_sgemm_32x128_tn 8 161 1 256
+   3    4.354 1390.797 q8_frontend_pairEPKfS2_S2_S2_S2_Pfi 8 161 8 256
+  12    3.456  282.818 q8_tile op=5 16 6 2 256
+ 288    3.352   11.644 q8_r4_pack768ILb1 81 1 1 192
+  72    3.092   42.850 sm75_softmaxILi3 642 1 1 128
+  12    2.803  229.075 sm75_boundary_geluEPfPKfPiPKNS0_10Sm75ErfRowE 2568 1 1 256
+ 837    2.256    2.719 attn_fused2_reduceEPKfS2_S2_Pfiii 8 1 1 128
+  72    2.160   29.334 q8_r4_tile op=4ELi32 4 3 3 128
+  12    2.065  169.495 boundary_patches5EPKfPfiii 5 2568 1 256
+  72    2.030   28.086 q8_qk96EPfS1_PKfS3_S3_S3_ 642 2 1 128
+  12    1.854  151.565 boundary_partialILb1 2568 1 1 256
+  72    1.629   22.200 q8_r4_tile op=3ELi32 4 6 1 128
+  12    1.509  123.286 boundary_partialILb0 2568 1 1 256
+sum_ms 336.463116

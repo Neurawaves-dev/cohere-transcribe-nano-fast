@@ -1,0 +1,22 @@
+GPU NVIDIA GeForce GTX 1650 Ti SMs=16 bus_bits=128
+block=0 read_GB_per_s=179.205
+block=0 Gdp4a_per_s=1930.283
+block=1 Gdp4a_per_s=1929.969
+block=1 read_GB_per_s=179.170
+block=2 read_GB_per_s=179.252
+block=2 Gdp4a_per_s=1930.335
+block=3 Gdp4a_per_s=1930.450
+block=3 read_GB_per_s=179.143
+block=4 read_GB_per_s=179.240
+block=4 Gdp4a_per_s=1927.945
+block=5 Gdp4a_per_s=1930.061
+block=5 read_GB_per_s=179.196
+block=6 read_GB_per_s=179.082
+block=6 Gdp4a_per_s=1930.252
+block=7 Gdp4a_per_s=1928.333
+block=7 read_GB_per_s=179.146
+block=8 read_GB_per_s=179.266
+block=8 Gdp4a_per_s=1928.748
+block=9 Gdp4a_per_s=1930.329
+block=9 read_GB_per_s=179.196
+median GB/s=179.196 Gdp4a/s=1930.157

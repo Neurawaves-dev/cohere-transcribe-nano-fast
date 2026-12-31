@@ -1,0 +1,12 @@
+outlier rows 1 threshold 241.14 max 505.85
+{"case": "en_us-1852__row_000300", "tokens": 66, "frames": 321, "draft": 218, "target_ms": 68.24, "cpu_head_ms": 143.33, "policies": [[65, 0], [3, 0], [1, 0]]}
+{"case": "ar_eg-1672__row_000408", "tokens": 58, "frames": 126, "draft": 104, "target_ms": 39.119, "cpu_head_ms": 14.32, "policies": [[57, 0], [2, 0], [1, 0]]}
+{"case": "de_de-1919__row_000298", "tokens": 52, "frames": 315, "draft": 211, "target_ms": 42.771, "cpu_head_ms": 109.32, "policies": [[51, 0], [2, 0], [1, 0]]}
+{"case": "fr_fr-1735__row_000425", "tokens": 117, "frames": 297, "draft": 248, "target_ms": 83.445, "cpu_head_ms": 63.12, "policies": [[116, 0], [4, 0], [1, 0]]}
+{"case": "ja_jp-1961__row_000592", "tokens": 95, "frames": 309, "draft": 216, "target_ms": 110.147, "cpu_head_ms": 37.04, "policies": [[94, 0], [2, 0], [1, 0]]}
+{"case": "pl_pl-1735__row_000378", "tokens": 137, "frames": 306, "draft": 246, "target_ms": 108.322, "cpu_head_ms": 42.87, "policies": [[136, 0], [9, 0], [1, 0]]}
+{"case": "vi_vn-1675__row_000005", "tokens": 44, "frames": 126, "draft": 80, "target_ms": 219.053, "cpu_head_ms": 22.33, "policies": [[43, 0], [5, 0], [1, 0]]}
+{"case": "cmn_hans_cn-1759__row_000709", "tokens": 106, "frames": 313, "draft": 220, "target_ms": 83.374, "cpu_head_ms": 26.42, "policies": [[105, 0], [2, 0], [1, 0]]}
+suffix 0 attempts 667 hits 0 p 0.0 break_even_pair 1.0 tokens 675
+suffix 1 attempts 29 hits 0 p 0.0 break_even_pair 1.0 tokens 675
+suffix 2 attempts 8 hits 0 p 0.0 break_even_pair 1.0 tokens 675
