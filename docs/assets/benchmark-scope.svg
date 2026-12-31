@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 426" width="960" height="426" role="img" aria-labelledby="title desc">
+<title id="title">Different benchmark scopes</title>
+<desc id="desc">Historical single English clip 214.12x is not comparable to the 28-clip corpus measurements at differing clock conditions. Use paired sessions for performance claims.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#b1c4d9"/></marker></defs>
+<rect x="0" y="0" width="960" height="426" rx="16" fill="#101c2c"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="28" y="40" fill="#f1f6fc" font-size="27" font-weight="700" text-anchor="start">Why 210× and 180× can both be true</text>
+<text x="28" y="68" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">Different workload scope and operating clocks — not a matched regression test.</text>
+<rect x="28" y="93" width="280" height="195" rx="10" fill="#1a293d"/>
+<text x="45" y="119" fill="#b1c4d9" font-size="14" font-weight="700" text-anchor="start">HISTORICAL • E152</text>
+<text x="45" y="177" fill="#43d9b5" font-size="40" font-weight="700" text-anchor="start">214.12×</text>
+<text x="45" y="216" fill="#f1f6fc" font-size="18" font-weight="600" text-anchor="start">Single English fixture</text>
+<text x="45" y="242" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">25.68 s · warm wall</text>
+<text x="45" y="268" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">Candidate-only screen</text>
+<rect x="340" y="93" width="280" height="195" rx="10" fill="#1a293d"/>
+<text x="357" y="119" fill="#b1c4d9" font-size="14" font-weight="700" text-anchor="start">EARLIER • SM75</text>
+<text x="357" y="177" fill="#43d9b5" font-size="40" font-weight="700" text-anchor="start">183.15×</text>
+<text x="357" y="216" fill="#f1f6fc" font-size="18" font-weight="600" text-anchor="start">28 multilingual clips</text>
+<text x="357" y="242" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">488.4 s · warm wall</text>
+<text x="357" y="268" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">Median SM clock 1,560 MHz</text>
+<rect x="652" y="93" width="280" height="195" rx="10" fill="#1a293d"/>
+<text x="669" y="119" fill="#b1c4d9" font-size="14" font-weight="700" text-anchor="start">LATEST • SM75</text>
+<text x="669" y="177" fill="#43d9b5" font-size="40" font-weight="700" text-anchor="start">179.52×</text>
+<text x="669" y="216" fill="#f1f6fc" font-size="18" font-weight="600" text-anchor="start">28 multilingual clips</text>
+<text x="669" y="242" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">488.4 s · warm wall</text>
+<text x="669" y="268" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">Median SM clock 1,350 MHz</text>
+<rect x="28" y="309" width="904" height="97" rx="10" fill="#1a293d"/>
+<text x="47" y="339" fill="#ffd479" font-size="21" font-weight="650" text-anchor="start">Measure improvement inside each matched A/B session.</text>
+<text x="47" y="369" fill="#f1f6fc" font-size="17" font-weight="400" text-anchor="start">RTFx = total audio seconds ÷ sum of per-clip median warm wall seconds.</text>
+<text x="47" y="391" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">Cold starts and warmups are separate. No cross-session causal speedup is claimed.</text>
+</g>
+</svg>

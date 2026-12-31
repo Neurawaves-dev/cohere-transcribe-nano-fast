@@ -1,26 +1,71 @@
 # Cohere Transcribe 2 Nano Fast
 
-![Nano Fast: native C++20 ASR for Linux x86-64, OpenBLAS/AVX2, GTX 1650 Ti CUDA Q8_0 INT8, resident JSONL, chunk progress and word timestamps](docs/assets/nano-fast-header.svg)
+![Cohere Nano Fast — native speech recognition on consumer hardware](docs/assets/nano-fast-header.svg)
 
-[Setup](docs/getting-started.md) · [Nano Studio](docs/tui.md) · [Benchmarks](docs/benchmarks.md) · [Architecture & source map](docs/README.md) · [Issues](docs/repository-audit.md) · [License](docs/licensing.md)
+A standalone C++20 inference engine for Cohere Transcribe 2 Nano, optimized for batch-one multilingual transcription on Linux x86-64. Native OpenBLAS/AVX2 CPU and packed CUDA Q8_0 paths run without a Python inference runtime. Nano Studio supplies an interactive terminal front end, resident requests, audio-chunk progress and optional word timestamps.
 
-## Native runtime build and run
+[Quick start](#quick-start) · [Benchmarks](#measured-performance) · [Nano Studio](#nano-studio) · [Architecture](docs/README.md) · [Branch audit](docs/branch-audit.md) · [License](docs/licensing.md)
 
-Install [dependencies and weights](docs/getting-started.md#before-you-build) first. CPU example:
+## Measured performance
+
+![Matched SM75 CUDA comparison: 149.87× to 179.52× across 28 clips, and 225.31× to 239.14× on three clips versus the preceding optimized build](docs/assets/matched-throughput.svg)
+
+The current **experimental SM75 build** achieved **+19.78% warm wall throughput** relative to stock packed Q8 on a GTX 1650 Ti Mobile (4 GiB, CUDA cores, no Tensor Cores). Every clip in the paired multilingual run improved. The control and candidate used identical weights, boundary mode, one host thread and the same resident JSONL entry point.
+
+| Measurement | Workload | Control → candidate | Status |
+|---|---|---:|---|
+| Packed CUDA, cumulative SM75 | 28 multilingual clips · 488.4 s | 149.87× → **179.52×** | 28/28 stock output identical |
+| Eight-row register blocking | 3 clips · 60.84 s | 225.31× → **239.14×** | Matched incremental screen |
+| Historical CUDA E50, checkpoint | 28 clips · text only | 112.35× | 28/28 official text |
+| Historical CPU E27, opt-in panels | 28 clips · text only | 12.535× | 28/28 official text; not strict stage parity |
+
+These are **different benchmark scopes**, not interchangeable headline numbers. Historical ~210× packed results were from a single 25.68 s English clip. The latest 28-clip result is a wider workload; the matched cumulative speedup, not an isolated absolute figure, is the performance claim. See the [benchmark guide](docs/benchmarks.md) for raw sample provenance, separate timing metrics and thermal controls.
+
+**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. Experimental kernels remain opt-in and have not been merged into the main release branch.
+
+[**Reproduce the SM75 results**](docs/cuda-attention96-experiment.md#reproduction) · [Full optimization history](docs/optimization-results.md) · [Branch and release-readiness audit](docs/branch-audit.md)
+
+## How it works
+
+![Native pipeline from PCM and log-Mel features through a 24-block encoder and four-layer decoder; optional alignment returns words and timestamps](docs/assets/native-pipeline.svg)
+
+Audio is normalized to mono 16 kHz and split into nonoverlapping segments of at most 35 seconds. The engine runs a 24-block encoder, four-layer greedy decoder and optional CTC or boundary alignment. Packed CUDA retains weights and decoder state on the GPU per request, including graph reuse. Chunking limits the device decoder workspace, but host memory still scales with recordings.
+
+[Source map and data flow](docs/README.md#follow-one-request) · [Native runtime and compatibility](docs/getting-started.md)
+
+## Quick start
+
+Install the [native dependencies and compatible weight assets](docs/getting-started.md#before-you-build). The repository does not distribute the full weights or audio corpus.
+
+### CPU, native x86-64
 
 ```bash
-cmake -S native/nano -B build/nano -G Ninja -DNANO_CUDA=OFF
+cmake -S native/nano -B build/nano -G Ninja -DCMAKE_BUILD_TYPE=Release -DNANO_CUDA=OFF
 cmake --build build/nano --target nano -j1
 ./build/nano/nano --device cpu --threads 6 --timing boundary input.wav
 ```
 
-[Packed CUDA build and Q8 conversion](docs/getting-started.md#packed-cuda-q8) · [Resident JSONL API](docs/getting-started.md#resident-requests) · [Vulkan](docs/vulkan-runtime.md)
+### CUDA, experimental SM75 packed Q8
 
-## Studio
+Use an existing compatible pack from [the setup guide](docs/getting-started.md#packed-cuda-q8). The build option and runtime selector are independent; leaving either off preserves stock behavior.
 
-![Nano Studio synthetic terminal demo: decoded chunks, audio progress, RTFx and three palettes](docs/assets/nano-studio-demo.gif)
+```bash
+cmake -S native/nano -B build/nano-sm75 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DNANO_CUDA=ON -DNANO_CUDA_FP32=ON -DNANO_VULKAN=OFF \
+  -DNANO_CPU_GROUPED_Q8=OFF -DNANO_CUDA_SM75_EXPERIMENT=ON
+cmake --build build/nano-sm75 --target nano -j1
+OPENBLAS_NUM_THREADS=1 NANO_CUDA_SM75=1 ./build/nano-sm75/nano \
+  --device cuda --threads 1 --cuda-q8 build/nano-q8/nano-q8.safetensors \
+  --language en --mode verbatim --timing boundary input.wav
+```
 
-*Synthetic UI demo, not a benchmark.* [Static preview](docs/assets/nano-studio-demo.png) · [Render script](scripts/render-studio-demo.py).
+Stock CPU/CUDA and experimental Vulkan are described in [setup](docs/getting-started.md); native [resident JSONL API](docs/getting-started.md#resident-requests) is available for integrations. The SM75 selector targets the tested **GTX 1650 Ti**; performance and support are not generalized to every NVIDIA device.
+
+## Nano Studio
+
+![Nano Studio terminal demo: decoded audio chunks, audio progress, RTFx and three palettes](docs/assets/nano-studio-demo.gif)
+
+*Illustrative UI animation, not a measured benchmark.* [Static preview](docs/assets/nano-studio-demo.png) · [Render source](scripts/render-studio-demo.py)
 
 ```bash
 python3 -m venv .venv/tui
@@ -28,23 +73,21 @@ python3 -m venv .venv/tui
 ./scripts/nano-studio --profile cpu --audio input.wav
 ```
 
-Ctrl+R run · Ctrl+T theme · Ctrl+F focus · Ctrl+E export. Chunk-level partial transcription, measured engine/wall RTFx, final word timestamps, TXT/SRT/JSON/Markdown. [Controls and protocol](docs/tui.md).
+- **Ctrl+R** Run · **Ctrl+T** Theme · **Ctrl+F** Focus · **Ctrl+E** Export
+- Resident engine, decoded chunk previews, engine/wall RTFx, final word intervals.
+- TXT, SRT, JSON and Markdown export. [Controls, profiles and progress protocol](docs/tui.md).
 
-## Published results
+## Research & implementation
 
-| Engine / record | Workload | Warm wall RTFx |
-|---|---|---:|
-| CPU E27, opt-in panel tier (representative) | 28 clips, text only, 6 threads | 12.535× |
-| CPU E28, later opt-in panels + attention | same corpus, two sessions | 10.742–12.399× |
-| CUDA E50, checkpoint path | 28 clips, text only, 6 host threads | 112.35× |
-| CUDA packed Q8 E151 | One 25.68 s English clip, boundary, 1 host thread | **200.71×** |
+| Guide | Purpose |
+|---|---|
+| [Architecture & source map](docs/README.md) | Follow frontend, model, encoder, decoder and alignment implementation. |
+| [SM75 experiment](docs/cuda-attention96-experiment.md) | Matched measurements, exactness gates, hardware evidence and rejected directions. |
+| [Branch audit](docs/branch-audit.md) | Local branch states, integration dependencies, independent alternatives and release gates. |
+| [Benchmark methodology](docs/benchmarks.md) | Timing definitions, pinned workloads, artifact verification and reproduction. |
+| [Optimization archive](docs/optimization-results.md) | Historical CPU and CUDA changes with measured contributions. |
+| [Repository audit](docs/repository-audit.md) | Issue status, coverage and outstanding limits. |
 
-E27/E28/E50: 28/28 exact transcripts. E151: saved transcript + 41 word intervals; separate packed corpus screen 26/28 official transcripts. CPU default strict-parity corpus timing remains unmeasured.
+[Cohere model card](models/cohere-transcribe-2.0-nano/README.md) · [Contributing](CONTRIBUTING.md) · [License and third-party attribution](docs/licensing.md)
 
-[**CPU/CUDA optimization graphs and measured contributions**](docs/optimization-results.md) · [Benchmark protocol](docs/benchmarks.md).
-
-## Scope
-
-Nonoverlapping ≤35 s chunks; 24-layer encoder, four-layer greedy decoder; optional CTC/boundary alignment. Packed decoder workspace is bounded per chunk; whole-file host memory is not. [Implementation](docs/README.md#follow-one-request) · [Open correctness gates](docs/repository-audit.md)
-
-Weights and audio fixtures are obtained separately. [Cohere model card](models/cohere-transcribe-2.0-nano/README.md) · [License and third-party attribution](docs/licensing.md).
+This is an independently developed inference engine; see the linked model and code licenses for their respective terms.

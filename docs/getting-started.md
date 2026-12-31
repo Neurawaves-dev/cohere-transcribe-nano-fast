@@ -1,6 +1,6 @@
 # Linux setup
 
-[Home](../README.md) · [Studio](tui.md) · [Benchmarks](benchmarks.md)
+[Home](../README.md) · [Studio](tui.md) · [Benchmarks](benchmarks.md) · [Branch audit](branch-audit.md)
 
 ## Before you build
 
@@ -55,6 +55,26 @@ python3 -B benchmarks/pack_cuda_q8.py --gguf /path/to/cohere-transcribe-2-nano-q
 Set `CUDACXX`/`CUDAHOSTCXX` before initial configure if needed. Packer refuses existing output unless `--force`; reuse a compatible pack instead of repacking.
 
 Standard CUDA: same build flags, separate build directory, official checkpoint and no `--cuda-q8`. [Experimental Vulkan](vulkan-runtime.md) uses `-DNANO_VULKAN=ON`.
+
+## SM75 experimental kernel bundle
+
+This experimental source tree includes opt-in CUDA-core optimizations validated on GTX 1650 Ti. The build option defaults **OFF** and the process selector defaults **stock**. Build separately from the original packed engine, then reuse a compatible staged pack:
+
+```bash
+cmake -S native/nano -B build/nano-sm75 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DNANO_CUDA=ON -DNANO_CUDA_FP32=ON -DNANO_VULKAN=OFF \
+  -DNANO_CPU_GROUPED_Q8=OFF -DNANO_CUDA_SM75_EXPERIMENT=ON
+cmake --build build/nano-sm75 --target nano -j1
+
+PACK=build/nano-q8/nano-q8.safetensors
+OPENBLAS_NUM_THREADS=1 NANO_CUDA_SM75=1 ./build/nano-sm75/nano \
+  --device cuda --threads 1 --cuda-q8 "$PACK" \
+  --language en --mode verbatim --timing boundary input.wav
+```
+
+Set `NANO_CUDA_SM75=0` (or omit it) for the stock route within the experimental build. Diagnostic selectors `r4`, `warp`, `norm`, `self`, `gelu`, `prompt`, `proj` isolate mechanisms; `1` enables the tested combined path. These selectors are alternatives, not switches whose benchmark gains can be added. Inspect the stderr `CUDA SM75 requested=` dispatch line for effective selection.
+
+The packed allocation and model contract remain unchanged. Compare stock and SM75 with the same input, pack and request parameters; use [the evidence-backed reproduction](cuda-attention96-experiment.md#reproduction) for benchmarking. Other locally proposed CPU source-Q8/SIMD branches are documented in the [branch audit](branch-audit.md) and are not available through this build.
 
 ## Resident requests
 

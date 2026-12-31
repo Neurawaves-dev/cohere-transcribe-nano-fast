@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 494" width="960" height="494" role="img" aria-labelledby="title desc">
+<title id="title">Local branch integration readiness</title>
+<desc id="desc">CUDA opt-in validated; CPU direct Q8 and SIMD require additional gates. Safety and benchmark tooling are independent integration candidates, rejected alternatives stay experimental.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#b1c4d9"/></marker></defs>
+<rect x="0" y="0" width="960" height="494" rx="16" fill="#101c2c"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="28" y="40" fill="#f1f6fc" font-size="28" font-weight="700" text-anchor="start">Local integration readiness</text>
+<text x="28" y="69" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">Workstreams at 31 Dec 2026 • common stock: main 4766317</text>
+<rect x="28" y="91" width="904" height="56" rx="10" fill="#1a293d"/>
+<text x="47" y="115" fill="#f1f6fc" font-size="19" font-weight="700" text-anchor="start">Preserve main and uncommitted safety edits</text>
+<text x="47" y="137" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">No default change, merge or remote publication during the audit.</text>
+<rect x="28" y="166" width="280" height="135" rx="10" fill="#1a293d"/>
+<text x="43" y="192" fill="#b1c4d9" font-size="13" font-weight="700" text-anchor="start">CUDA • CUMULATIVE</text>
+<text x="43" y="222" fill="#43d9b5" font-size="22" font-weight="700" text-anchor="start">Tested opt-in</text>
+<text x="43" y="252" fill="#f1f6fc" font-size="16" font-weight="600" text-anchor="start">ce69e04 → 4173c8b</text>
+<text x="43" y="277" fill="#b1c4d9" font-size="14" font-weight="400" text-anchor="start">+19.78% matched throughput</text>
+<rect x="340" y="166" width="280" height="135" rx="10" fill="#1a293d"/>
+<text x="355" y="192" fill="#b1c4d9" font-size="13" font-weight="700" text-anchor="start">CPU • DIRECT Q8</text>
+<text x="355" y="222" fill="#ffd479" font-size="22" font-weight="700" text-anchor="start">Quality gate open</text>
+<text x="355" y="252" fill="#f1f6fc" font-size="16" font-weight="600" text-anchor="start">08c23ea → 34d6fca</text>
+<text x="355" y="277" fill="#b1c4d9" font-size="14" font-weight="400" text-anchor="start">28/28 text; interval drift</text>
+<rect x="652" y="166" width="280" height="135" rx="10" fill="#1a293d"/>
+<text x="667" y="192" fill="#b1c4d9" font-size="13" font-weight="700" text-anchor="start">CPU • LEGACY SIMD</text>
+<text x="667" y="222" fill="#ffd479" font-size="22" font-weight="700" text-anchor="start">Partial evidence</text>
+<text x="667" y="252" fill="#f1f6fc" font-size="16" font-weight="600" text-anchor="start">96c1216 → 04108f7</text>
+<text x="667" y="277" fill="#b1c4d9" font-size="14" font-weight="400" text-anchor="start">Local speed unverified</text>
+<rect x="28" y="315" width="280" height="135" rx="10" fill="#1a293d"/>
+<text x="43" y="341" fill="#b1c4d9" font-size="13" font-weight="700" text-anchor="start">SAFETY</text>
+<text x="43" y="371" fill="#43d9b5" font-size="22" font-weight="700" text-anchor="start">Integrate once</text>
+<text x="43" y="401" fill="#f1f6fc" font-size="16" font-weight="600" text-anchor="start">08c23ea → 6c7990a</text>
+<text x="43" y="426" fill="#b1c4d9" font-size="14" font-weight="400" text-anchor="start">Resolve shared build / model code</text>
+<rect x="340" y="315" width="280" height="135" rx="10" fill="#1a293d"/>
+<text x="355" y="341" fill="#b1c4d9" font-size="13" font-weight="700" text-anchor="start">BENCHMARK TOOLING</text>
+<text x="355" y="371" fill="#43d9b5" font-size="22" font-weight="700" text-anchor="start">Ready for review</text>
+<text x="355" y="401" fill="#f1f6fc" font-size="16" font-weight="600" text-anchor="start">d7ef317</text>
+<text x="355" y="426" fill="#b1c4d9" font-size="14" font-weight="400" text-anchor="start">Fail-closed paired harness</text>
+<rect x="652" y="315" width="280" height="135" rx="10" fill="#1a293d"/>
+<text x="667" y="341" fill="#b1c4d9" font-size="13" font-weight="700" text-anchor="start">ALTERNATIVES</text>
+<text x="667" y="371" fill="#b1c4d9" font-size="22" font-weight="700" text-anchor="start">Do not promote</text>
+<text x="667" y="401" fill="#f1f6fc" font-size="16" font-weight="600" text-anchor="start">U7, FP32 FFN, others</text>
+<text x="667" y="426" fill="#b1c4d9" font-size="14" font-weight="400" text-anchor="start">Failed or neutral; keep evidence</text>
+<text x="28" y="474" fill="#ffd479" font-size="15" font-weight="400" text-anchor="start">Independent paths and experimental alternatives do not add to one CUDA speedup.</text>
+</g>
+</svg>

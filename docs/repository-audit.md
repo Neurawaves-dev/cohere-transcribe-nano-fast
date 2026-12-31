@@ -1,6 +1,8 @@
-# Repository audit
+# Repository audit — historical issue inventory
 
-[Source map](README.md) · [Benchmark procedure](benchmarks.md) · [GitHub issues](https://github.com/Neurawaves-dev/cohere-transcribe-nano-fast/issues)
+[Current branch audit](branch-audit.md) · [Source map](README.md) · [Benchmark procedure](benchmarks.md) · [GitHub issues](https://github.com/Neurawaves-dev/cohere-transcribe-nano-fast/issues)
+
+**Issue snapshot: 2026-12-30.** This is the historical issue inventory, not a live remote status check. The isolated local SM75 branch has newer performance, parity, CPU-safety and tooling evidence; see the [current branch audit](branch-audit.md) for what is still waiting and what has been verified. No changes have been published by the documentation audit.
 
 Reviewed 2026-12-30. Baseline `a151ca1`; UI/tooling update published in [`9e8f41a`](https://github.com/Neurawaves-dev/cohere-transcribe-nano-fast/commit/9e8f41a457cd991bf4dce4aa6818273274194fd1).
 
@@ -14,9 +16,9 @@ Reviewed 2026-12-30. Baseline `a151ca1`; UI/tooling update published in [`9e8f41
 | [#6 · Build/CI](https://github.com/Neurawaves-dev/cohere-transcribe-nano-fast/issues/6#issuecomment-8222778516) | P2 | Local CTest/CI draft; GitHub workflow push blocked by missing OAuth `workflow` scope. No native build/test. CUDA build changes unvalidated. |
 | [#7 · Studio](https://github.com/Neurawaves-dev/cohere-transcribe-nano-fast/issues/7#issuecomment-8222779230) | P2 | Theme/tachometer/progress/cancellation update published; 10 UI tests passed. Native phase reporting and UI modularity pending. |
 
-All issues remain open. Acceptance criteria and subsequent status are in the linked issues.
+Issues were open at the recorded snapshot. Acceptance criteria and subsequent remote status are in the linked issues.
 
-## Optimization queue
+## Earlier optimization queue
 
 1. Close P1 correctness gates.
 2. Profile current packed B=1 (per-stage and wall, cold/warm, controlled clocks).

@@ -2,7 +2,15 @@
 
 [README](../README.md) · [Benchmark protocol](benchmarks.md) · [Full experiment ledger](final-report.md) · [Packed Q8 design](cuda-q8-150.md)
 
-## Recorded headline values
+## Current cumulative CUDA-core optimization
+
+![SM75 packed Q8 paired results](assets/matched-throughput.svg)
+
+The current SM75 opt-in chain combines exact warp softmax, four/eight-row tiled encoder projections, decoder normalization and cache/attention changes, guarded GELU, grouped prompt and shape dispatch. The latest matched full 28-clip wall throughput is **149.87× → 179.52× (+19.78%)**; the last eight-row step **225.31× → 239.14× (+6.14%)** on a three-clip screen. All stock outputs matched. See [current measurements and limits](cuda-attention96-experiment.md), [raw protocol](benchmarks.md) and [branch audit](branch-audit.md).
+
+The records below are historical and preserve their own configurations. Percentages use different baselines, so they are not additive with these measurements.
+
+## Recorded historical headline values
 
 | Path | Benchmark | RTFx | Exactness |
 |---|---|---:|---|
@@ -119,4 +127,4 @@ Entry 146 includes Entry 145; do not add them. Entry 147 correction and Entry 14
 
 Source: [Entry 150 design and counters](cuda-q8-150.md), [raw diagnostic](../benchmarks/runs/native/cuda-q8-150.json), [Entry 151](../progress.md#entry-151--single-pass-q8-throughput-and-exactness-screen). Logical byte savings are not observed bus traffic and cannot be converted into an additive RTFx breakdown.
 
-Separate [packed corpus screen](packed-q8-b1-followup.md): 26/28 official transcript matches. E152 scratch-only KV sharing, independent INT8 KV compression, V-load skipping and vocabulary reduction did not establish a promoted latency win. No full packed-Q8 corpus throughput or fresh strict-default CPU corpus result has been established.
+Separate [packed corpus screen](packed-q8-b1-followup.md): 26/28 official transcript matches. E152 scratch-only KV sharing, independent INT8 KV compression, V-load skipping and vocabulary reduction did not establish a promoted latency win. The later [SM75 paired packed-Q8 corpus](cuda-attention96-experiment.md) establishes full-corpus throughput for the experimental branch, not these historical single-clip variants. A fresh strict-default CPU corpus result remains separate.

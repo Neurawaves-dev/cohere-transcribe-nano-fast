@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 472" width="960" height="472" role="img" aria-labelledby="title desc">
+<title id="title">Native speech-to-text pipeline</title>
+<desc id="desc">Audio passes through frontend, encoder, greedy decoder and optional alignment before response. Packed CUDA uses resident weights and graph reuse.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#b1c4d9"/></marker></defs>
+<rect x="0" y="0" width="960" height="472" rx="16" fill="#101c2c"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="28" y="40" fill="#f1f6fc" font-size="27" font-weight="700" text-anchor="start">Native speech-to-text pipeline</text>
+<text x="28" y="67" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">One request • local model weights • batch size 1</text>
+<rect x="28" y="95" width="280" height="124" rx="10" fill="#1a293d"/>
+<text x="45" y="124" fill="#43d9b5" font-size="19" font-weight="700" text-anchor="start">01  Request</text>
+<text x="45" y="161" fill="#f1f6fc" font-size="20" font-weight="600" text-anchor="start">CLI / JSONL / Studio</text>
+<text x="45" y="189" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">File audio + options</text>
+<rect x="340" y="95" width="280" height="124" rx="10" fill="#1a293d"/>
+<text x="357" y="124" fill="#43d9b5" font-size="19" font-weight="700" text-anchor="start">02  Frontend</text>
+<text x="357" y="161" fill="#f1f6fc" font-size="20" font-weight="600" text-anchor="start">16 kHz mono PCM</text>
+<text x="357" y="189" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">≤35 s slices + log-Mel</text>
+<rect x="652" y="95" width="280" height="124" rx="10" fill="#1a293d"/>
+<text x="669" y="124" fill="#43d9b5" font-size="19" font-weight="700" text-anchor="start">03  Encoder</text>
+<text x="669" y="161" fill="#f1f6fc" font-size="20" font-weight="600" text-anchor="start">24 blocks</text>
+<text x="669" y="189" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">Contextual audio state</text>
+<rect x="652" y="257" width="280" height="124" rx="10" fill="#1a293d"/>
+<text x="669" y="286" fill="#43d9b5" font-size="19" font-weight="700" text-anchor="start">04  Decoder</text>
+<text x="669" y="323" fill="#f1f6fc" font-size="20" font-weight="600" text-anchor="start">4 greedy layers</text>
+<text x="669" y="351" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">Chunk text / token IDs</text>
+<rect x="340" y="257" width="280" height="124" rx="10" fill="#1a293d"/>
+<text x="357" y="286" fill="#43d9b5" font-size="19" font-weight="700" text-anchor="start">05  Alignment</text>
+<text x="357" y="323" fill="#f1f6fc" font-size="20" font-weight="600" text-anchor="start">Optional CTC / boundary</text>
+<text x="357" y="351" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">Word intervals</text>
+<rect x="28" y="257" width="280" height="124" rx="10" fill="#1a293d"/>
+<text x="45" y="286" fill="#43d9b5" font-size="19" font-weight="700" text-anchor="start">06  Response</text>
+<text x="45" y="323" fill="#f1f6fc" font-size="20" font-weight="600" text-anchor="start">Final transcript</text>
+<text x="45" y="351" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">JSONL or Studio output</text>
+<path d="M309 157L337 157" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M621 157L649 157" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M792 219L792 254" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M651 319L623 319" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M339 319L311 319" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="28" y="421" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">CPU: AVX2 / OpenBLAS</text>
+<text x="932" y="421" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="end">CUDA Q8: resident weights + graph reuse</text>
+<text x="28" y="448" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">Packed decoder: ≤512 frames / tokens per segment; no cross-chunk context.</text>
+</g>
+</svg>
