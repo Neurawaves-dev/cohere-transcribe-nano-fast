@@ -11,6 +11,7 @@ Nano Fast is a native C++20 batch-one ASR runtime with selectable CPU and CUDA b
 | [Linux setup](getting-started.md) | Build paths, compatible weights, selectors and CLI/API |
 | [Benchmark method](benchmarks.md) | Matched measurements, scope and raw receipts |
 | [CUDA portability](cuda-portability.md) | GPU selection, native and PTX targets, qualified kernel dispatch |
+| [T4 qualification](t4-qualification.md) | Native dispatch counts, parity, matched throughput and boundary compatibility |
 | [SM75 experiment](cuda-attention96-experiment.md) | Current CUDA-core optimization, experiments and parity |
 | [Branch readiness](branch-audit.md) | Local branches, evidence status, integration plan |
 | [Nano Studio](tui.md) | Resident progress, controls, exports, engine and wall RTFx |

@@ -31,7 +31,12 @@ inline bool compatible(const Device& d) {
 inline bool qualified_default(const Device& d) {
     return compatible(d) && d.major == 7 && d.minor == 5 &&
         (d.name == "NVIDIA GeForce GTX 1650 Ti" ||
-         d.name == "GeForce GTX 1650 Ti");
+         d.name == "GeForce GTX 1650 Ti" ||
+         // T4: matched native full 28, +7.50% warm wall, exact stock
+         // using the same combined DP4A/CUDA-core route (not INT8 WMMA).
+         d.name == "Tesla T4" ||
+         d.name == "NVIDIA Tesla T4" ||
+         d.name == "NVIDIA T4");
 }
 
 inline int parse_ordinal(const char* requested) {

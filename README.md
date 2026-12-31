@@ -10,18 +10,19 @@ A standalone C++20 inference engine for Cohere Transcribe 2 Nano, optimized for 
 
 ![Matched SM75 CUDA comparison: 149.87× to 179.52× across 28 clips, and 225.31× to 239.14× on three clips versus the preceding optimized build](docs/assets/matched-throughput.svg)
 
-The current **previously qualified SM75 build** achieved **+19.78% warm wall throughput** relative to stock packed Q8 on a GTX 1650 Ti Mobile (4 GiB, CUDA cores, no Tensor Cores). Every clip in the paired multilingual run improved. The control and candidate used identical weights, boundary mode, one host thread and the same resident JSONL entry point.
+The combined SM75 CUDA-core path achieved **+19.78%** warm wall throughput on GTX 1650 Ti Mobile (4 GiB) and **+7.50%** on Tesla T4 (15 GiB), each relative to its own matched stock packed-Q8 control on the 28-clip multilingual corpus. The controls and candidates in each run share weights, boundary mode, one host thread and the resident JSONL entry point. [T4 execution evidence](docs/t4-qualification.md).
 
 | Measurement | Workload | Control → candidate | Status |
 |---|---|---:|---|
 | Packed CUDA, cumulative SM75 | 28 multilingual clips · 488.4 s | 149.87× → **179.52×** | 28/28 stock output identical |
+| Packed CUDA, Tesla T4 | 28 multilingual clips · 488.4 s | 129.40× → **139.11×** | 28/28 stock output identical |
 | Eight-row register blocking | 3 clips · 60.84 s | 225.31× → **239.14×** | Matched incremental screen |
 | Historical CUDA E50, checkpoint | 28 clips · text only | 112.35× | 28/28 official text |
 | Historical CPU E27, opt-in panels | 28 clips · text only | 12.535× | 28/28 official text; not strict stage parity |
 
 These are **different benchmark scopes**, not interchangeable headline numbers. Historical ~210× packed results were from a single 25.68 s English clip. The latest 28-clip result is a wider workload; the matched cumulative speedup, not an isolated absolute figure, is the performance claim. See the [benchmark guide](docs/benchmarks.md) for raw sample provenance, separate timing metrics and thermal controls.
 
-**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. The combined path is the automatic default on the qualified GTX 1650 Ti; other eligible NVIDIA GPUs use stock by default until independently qualified.
+**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. The combined path is the automatic default for the qualified GTX 1650 Ti and T4 products; other eligible NVIDIA GPUs use stock by default until independently qualified.
 
 [**Reproduce the SM75 results**](docs/cuda-attention96-experiment.md#reproduction) · [Full optimization history](docs/optimization-results.md) · [Branch and release-readiness audit](docs/branch-audit.md)
 
@@ -82,6 +83,7 @@ python3 -m venv .venv/tui
 | Guide | Purpose |
 |---|---|
 | [Architecture & source map](docs/README.md) | Follow frontend, model, encoder, decoder and alignment implementation. |
+| [T4 qualification](docs/t4-qualification.md) | Matched evidence, actual kernel dispatch and outstanding boundary portability. |
 | [CUDA portability](docs/cuda-portability.md) | Device/architecture selection, optimized default policy and qualification gates. |
 | [SM75 experiment](docs/cuda-attention96-experiment.md) | Matched measurements, exactness gates, hardware evidence and rejected directions. |
 | [Branch audit](docs/branch-audit.md) | Local branch states, integration dependencies, independent alternatives and release gates. |

@@ -58,7 +58,7 @@ Standard CUDA: same build flags, separate build directory, official checkpoint a
 
 ## CUDA device selection and optimized default
 
-The packed CUDA build defaults to SM75 cubin plus compute75 PTX; use `-DCMAKE_CUDA_ARCHITECTURES=86`, for example, to target another supported architecture. The optimized bundle is built by default, with qualification-based runtime dispatch: GTX 1650 Ti uses the validated combined path automatically; other compatible NVIDIA devices use stock unless explicitly opting in.
+The packed CUDA build defaults to SM75 cubin plus compute75 PTX; use `-DCMAKE_CUDA_ARCHITECTURES=86`, for example, to target another supported architecture. The optimized bundle is built by default, with qualification-based runtime dispatch: GTX 1650 Ti and T4 use the validated combined CUDA-core path automatically; other compatible NVIDIA devices use stock unless explicitly opting in.
 
 Set `NANO_CUDA_SM75=0` for stock; `1` for the combined experiment; `NANO_CUDA_DEVICE` selects an explicit CUDA-visible ordinal. Compile `-DNANO_CUDA_SM75_EXPERIMENT=OFF` for stock-only. Other locally proposed CPU source-Q8/SIMD paths are documented in the branch audit and are not available through this build.
 

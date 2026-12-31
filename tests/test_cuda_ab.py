@@ -42,15 +42,16 @@ import json, os, sys
 mode = os.environ.get("NANO_CUDA_SM75")
 if mode in ("0", "1"):
     effective = "all" if mode == "1" else "stock"
-    print(f'CUDA selected device="Synthetic GPU" sm=75 requested={effective} mode={effective} reason="fixture"', file=sys.stderr)
+    print(f'CUDA selected device="Synthetic GPU" visible_ordinal=0 sm=75 requested={effective} mode={effective} reason="fixture"', file=sys.stderr)
+    print('CUDA linear device="Synthetic GPU" sm=75 gemm=1 matvec=0 cpu_fallback=CPUFALLBACK', file=sys.stderr)
     if mode == "1":
-        print("CUDA SM75 requested=all warp_calls=1", file=sys.stderr)
+        print("CUDA SM75 requested=all warp_calls=OPTCOUNT warp_long=3 warp_disabled=0 warp_no_lt=0 norm_submissions=0 self_submissions=0 gelu_calls=0 prompt_groups=0 proj_submissions=0 r4_outside_1_512=2 r4_short_tails=0 r4_calls_by_frames=", file=sys.stderr)
 for line in sys.stdin:
     request = json.loads(line)
     row = {"device": "cuda", "weights": "nano.cuda.q8_0.v1",
            "threads": int(sys.argv[sys.argv.index("--threads")+1]), "text": "synthetic stock",
            "chunks": [{"text": "synthetic stock", "timestamp": [0.0, END]}],
-           "alignment_error": None, "audio_seconds": 0.02, "audio_chunks": 1,
+           "alignment_error": None, "audio_seconds": 0.02, "audio_chunks": 1, "cuda_boundary_chunks": BOUNDARY,
            "load_s": 0.002, "inference_s": 0.001, "stages_s": {"encoder": 0.0005},
            "input": request["audio"]}
     print(json.dumps(row), flush=True)
@@ -126,13 +127,15 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(path.read_text(), "keep")
 
-    def fake_engine(self, name, end):
+    def fake_engine(self, name, end, optcount=1, cpufallback=0, boundary=0):
         path = self.root / (name + ".py")
-        path.write_text(ENGINE.replace("END", str(end)))
+        path.write_text(ENGINE.replace("END", str(end)).replace("OPTCOUNT", str(optcount))
+                        .replace("CPUFALLBACK", str(cpufallback)).replace("BOUNDARY", str(boundary)))
         path.chmod(0o755)
         return path
 
-    def engine(self, gate, end, expected, out, modes=()):
+    def engine(self, gate, end, expected, out, modes=(), candidate_optcount=1,
+               candidate_cpu=0, baseline_boundary=0, candidate_boundary=0):
         audio = self.root / "fixture.wav"
         with wave.open(str(audio), "wb") as wav:
             wav.setnchannels(1)
@@ -148,8 +151,8 @@ class HarnessTests(unittest.TestCase):
             path.write_text("{}")
         pack = self.root / "synthetic.pack"
         pack.write_bytes(b"not a model")
-        baseline = self.fake_engine("baseline", 0.01)
-        candidate = self.fake_engine("candidate", end)
+        baseline = self.fake_engine("baseline", 0.01, boundary=baseline_boundary)
+        candidate = self.fake_engine("candidate", end, candidate_optcount, candidate_cpu, candidate_boundary)
         output = self.root / out
         argv = ["engine", "--baseline", str(baseline), "--candidate", str(candidate),
                 "--baseline-source", str(baseline), "--candidate-source", str(candidate),
@@ -171,6 +174,27 @@ class HarnessTests(unittest.TestCase):
         exits = [r for r in rows if r["type"] == "process_exit"]
         self.assertTrue(all(("CUDA SM75 requested=all " in r["stderr_tail"]) ==
                             (r["arm"] == "candidate") for r in exits))
+
+    def test_optimized_selector_with_only_shape_fallbacks_fails(self):
+        code, _, err, rows = self.engine("stock", 0.01, "synthetic stock", "zero.jsonl",
+            ("--baseline-sm75", "0", "--candidate-sm75", "1"), candidate_optcount=0)
+        self.assertEqual(code, 1)
+        self.assertIn("zero applicable kernel submissions", err)
+        self.assertEqual(rows[-1]["status"], "fail")
+        self.assertFalse(any(r["type"] == "summary" for r in rows))
+
+    def test_unexpected_boundary_or_cpu_fallback_fails(self):
+        modes = ("--baseline-sm75", "0", "--candidate-sm75", "1")
+        code, _, err, rows = self.engine("stock", 0.01, "synthetic stock", "cpu-fallback.jsonl",
+                                          modes, candidate_cpu=1)
+        self.assertEqual(code, 1)
+        self.assertIn("unexpected increase in CPU fallback", err)
+        self.assertEqual(rows[-1]["status"], "fail")
+        code, _, err, rows = self.engine("stock", 0.01, "synthetic stock", "boundary-fallback.jsonl",
+                                          modes, baseline_boundary=1)
+        self.assertEqual(code, 1)
+        self.assertIn("lost stock resident boundary coverage", err)
+        self.assertEqual(rows[-1]["status"], "fail")
 
     def test_engine_stock_gate_reports_official_gap_not_success_parity(self):
         code, out, err, rows = self.engine("stock", 0.01, "different", "stock.jsonl")

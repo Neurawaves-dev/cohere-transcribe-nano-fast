@@ -465,6 +465,64 @@ def inputs(args):
     return cases, identity, arms, executable
 
 
+
+def sm75_dispatch_evidence(diagnostic, expected_mode):
+    """Parse actual successful native dispatch/capture diagnostics, not just a selector."""
+    lines = diagnostic.splitlines()
+    select = next((row for row in lines if row.startswith("CUDA selected device=")), "")
+    match = re.match(r'^CUDA selected device="([^"]+)" visible_ordinal=(\d+) sm=(\d+) ', select)
+    require(match is not None and f"requested={expected_mode} mode={expected_mode} " in select,
+            f"missing effective {expected_mode} CUDA dispatch evidence")
+    result = {"device": {"name": match[1], "ordinal": int(match[2]), "sm": int(match[3])},
+              "mode": expected_mode}
+    linear = next((row for row in lines if row.startswith("CUDA linear device=")), "")
+    cpu_fallback = re.search(r"\bcpu_fallback=(\d+)\b", linear)
+    require(cpu_fallback is not None, "missing CPU fallback count")
+    result["cpu_fallback_calls"] = int(cpu_fallback[1])
+    resident = next((row for row in lines if row.startswith("CUDA resident boundary calls=")), "")
+    if resident:
+        boundary = re.search(r"calls=(\d+) fallbacks=(\d+)", resident)
+        require(boundary is not None, "malformed resident boundary counters")
+        result["resident_boundary"] = {"calls": int(boundary[1]), "guard_fallbacks": int(boundary[2])}
+    patches = next((row for row in lines if row.startswith("CUDA boundary patches calls=")), "")
+    if patches:
+        calls = re.search(r"calls=(\d+)", patches)
+        require(calls is not None, "malformed boundary patch counter")
+        result["legacy_boundary_patch_calls"] = int(calls[1])
+    optimized = next((row for row in lines if row.startswith("CUDA SM75 requested=all ")), "")
+    require(bool(optimized) == (expected_mode == "all"), "unexpected optimized dispatch evidence")
+    if not optimized:
+        return result
+    counters = {}
+    for key in ("warp_calls", "norm_submissions", "self_submissions", "gelu_calls",
+                "prompt_groups", "proj_submissions", "warp_long", "warp_disabled",
+                "warp_no_lt", "r4_outside_1_512", "r4_short_tails"):
+        field = re.search(r"\b" + key + r"=(\d+)(?=\s|$)", optimized)
+        require(field is not None, f"missing/malformed optimized dispatch counter: {key}")
+        counters[key] = int(field[1])
+    histogram = re.search(r"\br4_calls_by_frames=([^\s]*)", optimized)
+    require(histogram is not None, "missing R4 dispatch histogram")
+    r4 = {}
+    if histogram[1]:
+        require(re.fullmatch(r"(?:[1-9]\d*:[1-9]\d*,)*[1-9]\d*:[1-9]\d*,?", histogram[1]),
+                "malformed R4 dispatch histogram")
+        for entry in histogram[1].rstrip(",").split(","):
+            frames, count = map(int, entry.split(":"))
+            require(1 <= frames <= 512 and frames not in r4, "invalid/duplicate R4 shape")
+            r4[frames] = count
+    positive = {key: counters[key] for key in ("warp_calls", "norm_submissions", "self_submissions",
+                                               "gelu_calls", "prompt_groups", "proj_submissions")}
+    positive["r4_calls"] = sum(r4.values())
+    # Warp-long/disabled/no-Lt and R4-outside are expected shape/feature fallbacks.
+    # R4 short tails are still optimized tiles; none of these alone proves a launch.
+    require(any(positive.values()), "optimized selector reported zero applicable kernel submissions")
+    result.update(optimized=positive, r4_calls_by_frames=r4,
+                  shape_fallbacks={key: counters[key] for key in ("warp_long", "warp_disabled",
+                                                                 "warp_no_lt", "r4_outside_1_512")},
+                  optimized_short_tails=counters["r4_short_tails"])
+    return result
+
+
 def run_experiment(args):
     env, env_evidence = environment(args)
     cases, identity, arms, commands = inputs(args)
@@ -486,9 +544,14 @@ def run_experiment(args):
                     settle_s=args.settle, telemetry_mode=args.telemetry, gate=getattr(args, "gate", "stock"),
                     environment=env_evidence, identity=identity, arms=arms,
                     cases=[{"id": case.id, **case.description} for case in cases],
-                    platform=platform.platform(), python=platform.python_version())
+                    platform=platform.platform(), python=platform.python_version(),
+                    host_libc=dict(zip(("name", "version"), platform.libc_ver())))
     records = []
     stock = {}
+    dispatch_records = []
+    dispatch_by_block = {}
+    actual_device = None
+    boundary_coverage = {}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8", buffering=1) as output:
         def write(**event):
@@ -517,6 +580,23 @@ def run_experiment(args):
                                 require("error" not in row, "backend returned an error: " + str(row.get("error")))
                                 if args.kind == "engine":
                                     observed, quality = engine_quality(row, case, args)
+                                    # A candidate must not silently retreat from the stock
+                                    # device-resident boundary route for this same request.
+                                    if arm_modes[arm] is not None:
+                                        boundary = row.get("cuda_boundary_chunks")
+                                        if boundary is not None:
+                                            require(type(boundary) is int and 0 <= boundary <= row["audio_chunks"],
+                                                    "invalid resident boundary chunk count")
+                                        # Compare like phase/repeat at the same block, in either A/B
+                                        # order. Cold residency may differ legitimately from warm.
+                                        key = (block, case.id, phase, repeat)
+                                        boundary_coverage[key, arm] = boundary
+                                        if all((key, a) in boundary_coverage for a in ARMS):
+                                            known = boundary_coverage[key, "baseline"]
+                                            candidate = boundary_coverage[key, "candidate"]
+                                            require(known is None or (candidate is not None and candidate >= known),
+                                                    f"candidate lost stock resident boundary coverage ({case.id})")
+                                        quality["resident_boundary_chunks"] = boundary
                                 else:
                                     observed, quality = operator_quality(row, case)
                                 record["quality"] = quality
@@ -542,17 +622,20 @@ def run_experiment(args):
                         write(type="process_exit", block=block, arm=arm,
                               returncode=process.proc.returncode, stderr_tail=diagnostic)
                     if arm_modes[arm] is not None:
-                        # The requested mode alone is not evidence that it actually ran.
-                        # The selected-device line and optimized counters come from the native process.
                         expected_mode = "all" if arm_modes[arm] == "1" else "stock"
-                        selected = next((line for line in diagnostic.splitlines()
-                                         if line.startswith("CUDA selected device=")), "")
-                        require(f"requested={expected_mode} mode={expected_mode} " in selected,
-                                f"missing effective {expected_mode} CUDA dispatch evidence ({arm})")
-                        optimized = next((line for line in diagnostic.splitlines()
-                                          if line.startswith("CUDA SM75 requested=all ")), "")
-                        require(bool(optimized) == (expected_mode == "all"),
-                                f"unexpected optimized dispatch evidence ({arm})")
+                        evidence = sm75_dispatch_evidence(diagnostic, expected_mode)
+                        if actual_device is None:
+                            actual_device = evidence["device"]
+                        require(evidence["device"] == actual_device, "effective CUDA device changed between arms")
+                        result = {"block": block, "arm": arm, **evidence}
+                        dispatch_records.append(result)
+                        dispatch_by_block[block, arm] = evidence
+                        write(type="dispatch", **result)
+                        if all((block, x) in dispatch_by_block for x in ARMS):
+                            stock_cpu = dispatch_by_block[block, "baseline"]["cpu_fallback_calls"]
+                            candidate_cpu = dispatch_by_block[block, "candidate"]["cpu_fallback_calls"]
+                            require(candidate_cpu <= stock_cpu,
+                                    f"unexpected increase in CPU fallback calls (block {block}: {stock_cpu} -> {candidate_cpu})")
                     write(type="block_end", block=block, arm=arm, telemetry=telemetry(args.telemetry))
                     if args.settle:
                         time.sleep(args.settle)
@@ -561,6 +644,8 @@ def run_experiment(args):
             require(identity == final_identity and arms == final_arms, "control or build artifact changed during experiment")
             result = summary(cases, records, args)
             result["configuration_sha256"] = digest(controls)
+            if dispatch_records:
+                result["dispatch_evidence"] = dispatch_records
             write(type="summary", **result)
             write(type="finish", status="pass")
             return result

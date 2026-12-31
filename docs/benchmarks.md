@@ -6,19 +6,24 @@
 
 ## Current measured results
 
+[**Tesla T4 native qualification**](t4-qualification.md): 129.40× → **139.11×**, +7.50% warm wall throughput on the full 28-clip corpus with all 340 responses exact stock. The 1650 Ti plots below remain historical, separate hardware evidence.
+
 ![Matched native CUDA performance across fixed workloads](assets/matched-throughput.svg)
 
 | Paired experiment | Audio | Warm wall RTFx | Warm wall latency |
 |---|---:|---:|---:|
 | Eight-row SM75 vs prior optimized branch | 60.84 s · 3 clips | 225.31× → 239.14× | −5.78% |
 | Combined SM75 vs original stock | 488.4 s · 28 clips | 164.79× → 183.15× | −10.03% |
-| Latest SM75 vs original stock | 488.4 s · 28 clips | 149.87× → 179.52× | −16.52% |
+| Latest SM75 vs original stock (1650 Ti) | 488.4 s · 28 clips | 149.87× → 179.52× | −16.52% |
+| T4 same-binary stock vs explicit optimized | 488.4 s · 28 clips | 129.40× → 139.11× | −6.98% |
 
-All three experiments used resident native JSONL, one host thread, same source Q8_0 pack within each comparison, verbatim mode and boundary timestamps. The last experiment is the latest full-corpus evidence: **+19.78% warm wall throughput**; 672 warm observations (12 per clip per arm), 224 warmups, eight cold requests. All 904 responses matched stock. Both arms matched 26/28 official texts and 1/28 complete official boundary lists. The implementation still needs independent reference accuracy validation.
+All four experiments used resident native JSONL, one host thread, same source Q8_0 pack within each comparison, verbatim mode and boundary timestamps. The latest 1650 Ti experiment gives **+19.78% warm wall throughput**; 672 warm observations (12 per clip per arm), 224 warmups, eight cold requests. All 904 responses matched stock. Both arms matched 26/28 official texts and 1/28 complete official boundary lists. The implementation still needs independent reference accuracy validation.
 
 The two full-corpus runs are separate sessions: median GPU SM clock 1,560 MHz in the earlier run vs 1,350 MHz in the latest. Do not call 183.15× → 179.52× a code regression or add the two gains. The latest stock baseline was also substantially slower; compare the paired arms.
 
-Raw evidence: [latest 28-clip run](../benchmarks/runs/native/attention96/followup/wide28.jsonl), [earlier 28-clip run](../benchmarks/runs/native/attention96/followup/combined28.jsonl), [incremental three-clip run](../benchmarks/runs/native/attention96/followup/wide-screen.jsonl), [parity](../benchmarks/runs/native/attention96/followup/parity-wide28.jsonl), [measurement notes](cuda-attention96-experiment.md).
+The T4 run uses separate hardware, toolkit and boundary residency. Its own evidence and exact counters are in [T4 qualification](t4-qualification.md).
+
+Raw evidence (1650 Ti): [latest 28-clip run](../benchmarks/runs/native/attention96/followup/wide28.jsonl), [earlier 28-clip run](../benchmarks/runs/native/attention96/followup/combined28.jsonl), [incremental three-clip run](../benchmarks/runs/native/attention96/followup/wide-screen.jsonl), [parity](../benchmarks/runs/native/attention96/followup/parity-wide28.jsonl), [measurement notes](cuda-attention96-experiment.md).
 
 ### Why a ~210× result can be real and still differ from the corpus
 

@@ -92,6 +92,55 @@ void fused_gate_rejects_temporary_weights() {
     require(y.rows == 1 && y.cols == 1 && y.data[0] == 42.f, "fallback mutated output");
 }
 
+void malformed_linear_and_empty_batch() {
+    const Tensor w = weight({8, 128}, 4, true);
+    const Tensor b = weight({8}, 4, false);
+    for (int frames : {1, 16}) {
+        auto expect_invalid = [&](const Matrix& x, const Tensor& weights, const Tensor* bias) {
+            bool rejected = false;
+            try { (void)linear(x, weights, bias); }
+            catch (const std::exception&) { rejected = true; }
+            require(rejected, "invalid linear extent accepted");
+        };
+        Matrix bad = input(frames, 128);
+        bad.data.pop_back();
+        expect_invalid(bad, w, &b);
+        bad = input(frames, 128);
+        bad.data.push_back(0.f);
+        expect_invalid(bad, w, &b);
+        bad = input(frames, 128);
+        bad.rows = -1;
+        expect_invalid(bad, w, &b);
+        bad = input(frames, 128);
+        bad.cols = 0;
+        expect_invalid(bad, w, &b);
+        Tensor malformed = w;
+        malformed.shape = {8, 64}; // backing count alone used to pass
+        expect_invalid(input(frames, 128), malformed, &b);
+        malformed.shape = {8, 32, 3};
+        expect_invalid(input(frames, 128), malformed, &b);
+    }
+    const Matrix y = linear(Matrix(0,128), w, &b);
+    require(y.rows == 0 && y.cols == 8 && y.data.empty(), "empty batch must not dispatch");
+    // Keep legitimate flattened convolution shape covered after the guard.
+    check(input(16, 128), weight({8, 32, 4}, 7, true), b);
+}
+
+void fused_gate_rejects_malformed_and_aliased_input() {
+    const Tensor g = weight({8,128}, 8, true), u = weight({8,128}, 9, true);
+    const Tensor b = weight({8}, 5, false);
+    Matrix short_input = input(16,128);
+    short_input.data.pop_back();
+    Matrix y(1,1);
+    y.data[0] = 42.f;
+    require(!panel_gate_up_silu(short_input,g,u,b,b,y), "invalid panel input accepted");
+    require(y.rows == 1 && y.cols == 1 && y.data[0] == 42.f, "invalid panel mutated output");
+    Matrix alias = input(16,128);
+    const auto before = alias.data;
+    require(!panel_gate_up_silu(alias,g,u,b,b,alias), "aliased panel input accepted");
+    require(alias.rows == 16 && alias.cols == 128 && alias.data == before, "alias rejection mutated input");
+}
+
 } // namespace
 
 int main() {
@@ -100,7 +149,9 @@ int main() {
         temporary_ctc();
         flattened_convolution();
         fused_gate_rejects_temporary_weights();
-        std::cout << "PASS native CPU linear: transient CTC, flattened convolution, fused gate fallback\n";
+        malformed_linear_and_empty_batch();
+        fused_gate_rejects_malformed_and_aliased_input();
+        std::cout << "PASS native CPU linear: transient CTC, flattened convolution, fused gate fallback, shape/storage and alias guards\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL " << e.what() << '\n';

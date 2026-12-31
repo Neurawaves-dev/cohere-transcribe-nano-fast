@@ -27,7 +27,7 @@ Device device(int ordinal, int major, int minor, const std::string& name) {
 int main() {
     try {
         const auto qualified = device(0, 7, 5, "NVIDIA GeForce GTX 1650 Ti");
-        const auto sm75_other = device(1, 7, 5, "NVIDIA Tesla T4");
+        const auto sm75_other = device(1, 7, 5, "NVIDIA GeForce RTX 2060");
         const std::vector<Device> newer = {
             device(4, 8, 0, "NVIDIA A100"),
             device(5, 8, 6, "NVIDIA GeForce RTX 3090"),
@@ -52,6 +52,15 @@ int main() {
             require(choice.mode == Mode::All &&
                     std::string(choice.reason) == "explicit unqualified experiment", "unqualified opt-in diagnostic");
         }
+        for (const auto* name : {"Tesla T4", "NVIDIA Tesla T4", "NVIDIA T4"}) {
+            const auto t4 = device(1, 7, 5, name);
+            require(compatible(t4) && qualified_default(t4), "qualified T4 product");
+            require(decide_mode(t4, true, nullptr).mode == Mode::All, "T4 auto CUDA-core bundle");
+            require(decide_mode(t4, true, "0").mode == Mode::Stock, "T4 stock escape hatch");
+            require(decide_mode(t4, false, "1").mode == Mode::Stock, "T4 compiled-off stock");
+        }
+        require(!qualified_default(device(1, 8, 0, "Tesla T4")), "T4 name not enough");
+        require(!qualified_default(device(1, 7, 5, "Other T4")), "no fuzzy T4 approval");
         require(decide_mode(sm75_other, true, "auto").mode == Mode::Stock, "other SM75 auto");
         require(decide_mode(sm75_other, true, "all").mode == Mode::All, "all alias");
         require(decide_mode(sm75_other, true, "full").mode == Mode::All, "full alias");

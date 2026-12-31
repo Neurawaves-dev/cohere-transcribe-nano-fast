@@ -616,16 +616,42 @@ bool cpu_grouped_q8(const Matrix& x, std::initializer_list<Q8Projection> outputs
 }
 #endif
 
+namespace {
+// Matrix dimensions are public for inexpensive internal views. Reject a
+// malformed extent before a pointer is passed to BLAS or a GPU dispatcher.
+bool valid_linear_input(const Matrix& x) {
+    return x.rows >= 0 && x.cols > 0 &&
+           size_t(x.rows) <= x.data.max_size()/size_t(x.cols) &&
+           x.data.size() == size_t(x.rows)*size_t(x.cols);
+}
+
+// Higher-rank convolution weights are valid only when their trailing
+// dimensions really flatten to the input row width, not merely when the
+// backing vector happens to have a matching element count.
+bool valid_linear_weight(const Tensor& w, int input_cols, size_t elements) {
+    if (w.shape.size() < 2 || w.shape[0] <= 0 || input_cols <= 0) return false;
+    size_t width = 1;
+    for (size_t i = 1; i < w.shape.size(); ++i) {
+        if (w.shape[i] <= 0 || width > std::numeric_limits<size_t>::max()/size_t(w.shape[i]))
+            return false;
+        width *= size_t(w.shape[i]);
+    }
+    return width == size_t(input_cols) &&
+           size_t(w.shape[0]) <= std::numeric_limits<size_t>::max()/width &&
+           elements == size_t(w.shape[0])*width;
+}
+} // namespace
+
 Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
     size_t elements = w.data.size();
 #ifdef NANO_CUDA
     if (w.packed()) elements = w.q8_elements;
 #endif
-    if (w.shape.size() < 2 ||
-        elements != size_t(w.shape[0])*x.cols ||
+    if (!valid_linear_input(x) || !valid_linear_weight(w, x.cols, elements) ||
         (bias && bias->data.size() != size_t(w.shape[0])))
-        throw std::runtime_error("Invalid linear dimensions");
+        throw std::runtime_error("Invalid linear dimensions or backing storage");
     Matrix y(x.rows, w.shape[0]);
+    if (x.rows == 0) return y; // Valid empty batch; no BLAS/GPU call.
 #ifdef NANO_CUDA
     if (w.resident && cuda_linear(x,w,bias,y)) return y;
     if (w.packed()) throw std::runtime_error("CUDA Q8 linear dispatch failed");
@@ -670,6 +696,9 @@ Matrix linear(const Matrix& x, const Tensor& w, const Tensor* bias) {
 
 bool panel_gate_up_silu(const Matrix& x, const Tensor& wg, const Tensor& wu,
                         const Tensor& bg, const Tensor& bu, Matrix& y) {
+    // This optional path assigns y before evaluating its inputs. An aliased
+    // output or malformed Matrix must decline without mutating the caller.
+    if (&x == &y || !valid_linear_input(x)) return false;
 #ifdef NANO_CUDA
     if (wg.packed() || wu.packed()) return false;
 #endif
