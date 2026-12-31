@@ -245,10 +245,12 @@ int main(int argc, char** argv) {
         if (reps < 0 || iters < 1) throw std::invalid_argument("invalid repetitions");
         report_kernel("R4-rms", q8_r4_pack768<true>, 192);
         report_kernel("R4-quant", q8_r4_pack768<false>, 192);
-        report_kernel("R4-SwiGLU", q8_r4_tile<Q8Op::SwiGLU>, 256);
-        report_kernel("R4-GLU", q8_r4_tile<Q8Op::GLU>, 256);
-        report_kernel("R4-QKV", q8_r4_tile<Q8Op::QKV>, 256);
-        report_kernel("R4-residual", q8_r4_tile<Q8Op::Residual>, 256);
+        report_kernel("R4-SwiGLU", q8_r4_tile<Q8Op::SwiGLU>, 128);
+        report_kernel("R4-GLU", q8_r4_tile<Q8Op::GLU>, 128);
+        report_kernel("R4-QKV", q8_r4_tile<Q8Op::QKV>, 128);
+        report_kernel("R4-residual", q8_r4_tile<Q8Op::Residual>, 128);
+        report_kernel("R4-32-SwiGLU", q8_r4_tile<Q8Op::SwiGLU, 32>, 128);
+        report_kernel("R4-32-residual", q8_r4_tile<Q8Op::Residual, 32>, 128);
         report_kernel("norm", q8_sm75_norm, 128);
         test_norm();
         Weights w;
