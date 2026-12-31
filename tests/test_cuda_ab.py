@@ -45,6 +45,8 @@ if mode in ("0", "1"):
     print(f'CUDA selected device="Synthetic GPU" sm=75 requested={effective} mode={effective} reason="fixture"', file=sys.stderr)
     if mode == "1":
         print("CUDA SM75 requested=all warp_calls=1", file=sys.stderr)
+if os.environ.get("NANO_CUDA_Q8_TENSOR") == "1":
+    print("CUDA Q8 tensor selected=experimental-t4-int8-wmma tensor_projection_submissions=1 stock_projection_submissions=2", file=sys.stderr)
 for line in sys.stdin:
     request = json.loads(line)
     row = {"device": "cuda", "weights": "nano.cuda.q8_0.v1",
@@ -170,6 +172,16 @@ class HarnessTests(unittest.TestCase):
         self.assertNotEqual(*rows[0]["environment"]["arm_dispatch_sha256"].values())
         exits = [r for r in rows if r["type"] == "process_exit"]
         self.assertTrue(all(("CUDA SM75 requested=all " in r["stderr_tail"]) ==
+                            (r["arm"] == "candidate") for r in exits))
+
+    def test_tensor_modes_require_observed_submissions(self):
+        code, _, err, rows = self.engine("stock", 0.01, "synthetic stock", "tensor-mode.jsonl",
+            ("--baseline-sm75", "0", "--candidate-sm75", "0",
+             "--baseline-tensor", "0", "--candidate-tensor", "1"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(rows[0]["environment"]["arm_tensor"], {"baseline": "0", "candidate": "1"})
+        exits = [r for r in rows if r["type"] == "process_exit"]
+        self.assertTrue(all(("tensor_projection_submissions=1" in r["stderr_tail"]) ==
                             (r["arm"] == "candidate") for r in exits))
 
     def test_engine_stock_gate_reports_official_gap_not_success_parity(self):

@@ -1,9 +1,14 @@
 option(NANO_CUDA "Build the native NVIDIA CUDA backend (compute capability 7.5 or newer)" OFF)
 option(NANO_CUDA_FP32 "Use FP32 cuBLAS GEMM instead of FP16 GemmEx for multi-row linears" ON)
 
+option(NANO_CUDA_Q8_TENSOR_EXPERIMENT "Build unqualified T4 INT8 Tensor Core Q8 comparator" OFF)
+
 option(NANO_CUDA_SM75_EXPERIMENT "Build packed SM75-optimized kernels (runtime eligibility checked separately)" ON)
 
 if(NANO_CUDA)
+  if(NANO_CUDA_Q8_TENSOR_EXPERIMENT)
+    target_compile_definitions(nano PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:NANO_CUDA_Q8_TENSOR_EXPERIMENT=1>")
+  endif()
   if(NANO_CUDA_SM75_EXPERIMENT)
     target_compile_definitions(nano PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:NANO_CUDA_SM75_EXPERIMENT=1>")
   endif()

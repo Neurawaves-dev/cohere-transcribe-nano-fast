@@ -353,11 +353,19 @@ __global__ void q8_embedding_row(Q8View emb, int id, float* x, const int* sequen
 #include "cuda_sm75_prompt.cuh"
 #endif
 
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+#include "cuda_q8_tensor.cuh"
+#endif
+
 #ifndef NANO_Q8_KERNELS_ONLY
 class Q8Engine {
     DeviceBuffer weights;
     DeviceBuffer scratch[3];
     size_t uploaded = 0, matrices = 0, tiles = 0, vectors = 0;
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+    bool tensor = false;
+    size_t tensor_submissions = 0, tensor_stock_submissions = 0;
+#endif
 
     Q8Rows workspace(int slot, int m, int k) {
         const int pitch = (m+31) & ~31;
@@ -402,7 +410,18 @@ class Q8Engine {
 #endif
 
 public:
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+    void configure_tensor(bool enabled) {
+        if (matrices) throw std::logic_error("CUDA tensor mode must be chosen before weight upload");
+        tensor = enabled;
+    }
+#endif
     ~Q8Engine() {
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+        if (tensor) std::fprintf(stderr, "CUDA Q8 tensor selected=experimental-t4-int8-wmma "
+            "tensor_projection_submissions=%zu stock_projection_submissions=%zu\n",
+            tensor_submissions, tensor_stock_submissions);
+#endif
 #ifdef NANO_CUDA_SM75_EXPERIMENT
         if (matrices && mode != Mode::Stock) {
             const char* requested = cuda_policy::mode_name(mode);
@@ -519,6 +538,25 @@ public:
     template<Q8Op Op>
     void project(Q8Rows a, int m, Q8Projection p, Q8Projection b = {}, Q8Projection c = {},
                  Q8Rows next = {}, float scale = 1.f) {
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+        if (tensor) {
+            if constexpr (Op == Q8Op::Linear || Op == Q8Op::Residual || Op == Q8Op::QKV) {
+                const auto valid = [&](Q8Projection v) {
+                    return v.w.q && v.w.d && v.y && v.w.k == a.k && v.w.n == p.w.n;
+                };
+                if (m > 0 && a.k > 0 && a.k%32 == 0 && p.w.n > 0 && valid(p) &&
+                    (Op != Q8Op::QKV || (valid(b) && valid(c)))) {
+                    const dim3 grid((p.w.n+15)/16, (m+15)/16, Op == Q8Op::QKV ? 3 : 1);
+                    q8_tensor_tile<Op><<<grid,32>>>(a,m,p,b,c,scale);
+                    check(cudaGetLastError(), "launch T4 INT8 Tensor Core Q8 projection");
+                    ++tensor_submissions;
+                    ++tiles;
+                    return;
+                }
+            }
+            ++tensor_stock_submissions;
+        }
+#endif
         const int groups = Op == Q8Op::SwiGLU ? p.w.n/32 : p.w.n/64;
         const dim3 grid(groups, (m+63)/64, Op == Q8Op::QKV ? 3 : (Op == Q8Op::KV ? 2 : 1));
         q8_tile<Op><<<grid,256>>>(a, m, p, b, c, next, scale);

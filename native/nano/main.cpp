@@ -1,4 +1,5 @@
 #include "nano.hpp"
+#include <string_view>
 #include <nlohmann/json.hpp>
 #include <cblas.h>
 #include <unicode/uchar.h>
@@ -274,6 +275,13 @@ int main(int argc,char** argv) {
         }
         if ((!server && request.path.empty()) || (server && !request.path.empty()) || repeats<1)
             throw std::invalid_argument("Provide one audio file or use --jsonl; see --help");
+        if (const char* tensor = std::getenv("NANO_CUDA_Q8_TENSOR")) {
+            const std::string_view request_tensor(tensor);
+            if (request_tensor != "0" && request_tensor != "1")
+                throw std::invalid_argument("NANO_CUDA_Q8_TENSOR must be 0 or 1");
+            if (request_tensor == "1" && (device != "cuda" || cuda_pack.empty()))
+                throw std::invalid_argument("T4 Tensor Core experiment requires --device cuda --cuda-q8 PACK");
+        }
         if (!cuda_pack.empty() && device!="cuda")
             throw std::invalid_argument("--cuda-q8 requires --device cuda");
 #if defined(NANO_CUDA) && defined(NANO_CUDA_FP32GEMM)

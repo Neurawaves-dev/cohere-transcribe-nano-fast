@@ -6,6 +6,9 @@
 #include <cuda_fp16.h>
 #include <cufft.h>
 #include <cuda_runtime.h>
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+#include <mma.h>
+#endif
 #include <math_constants.h>
 
 #include <algorithm>
@@ -1271,6 +1274,24 @@ public:
 #endif
         const auto decision = cuda_policy::decide_mode(selected, built_optimized,
                                                        std::getenv("NANO_CUDA_SM75"));
+        const char* tensor_env = std::getenv("NANO_CUDA_Q8_TENSOR");
+        const bool tensor_requested = tensor_env && std::strcmp(tensor_env, "1") == 0;
+        if (tensor_env && !tensor_requested && std::strcmp(tensor_env, "0") != 0)
+            throw std::invalid_argument("NANO_CUDA_Q8_TENSOR must be 0 or 1");
+        if (tensor_requested) {
+#ifndef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+            throw std::runtime_error("T4 Tensor Core experiment not built; set NANO_CUDA_Q8_TENSOR_EXPERIMENT=ON");
+#else
+            // Require an explicitly selected stock CUDA-core policy so the
+            // paired experiment changes only the material projection path.
+            const char* sm75_env = std::getenv("NANO_CUDA_SM75");
+            if (!sm75_env || std::strcmp(sm75_env, "0") || decision.mode != cuda_policy::Mode::Stock)
+                throw std::invalid_argument("T4 Tensor Core experiment requires NANO_CUDA_SM75=0");
+            if (selected.major != 7 || selected.minor != 5 ||
+                (selected.name != "Tesla T4" && selected.name != "NVIDIA Tesla T4" && selected.name != "NVIDIA T4"))
+                throw std::runtime_error("INT8 Tensor Core experiment is unqualified outside NVIDIA T4 (SM75)");
+#endif
+        }
         check(cudaSetDevice(device), "select Nano CUDA device");
         // Probe an actual device kernel image before loading a model. In particular,
         // a user-selected real-only build may not contain code for this device.
@@ -1288,6 +1309,16 @@ public:
             device_name.c_str(), device, device_major, device_minor,
             free_memory >> 20, total_memory >> 20, int(built_optimized), decision.request,
             cuda_policy::mode_name(decision.mode), decision.reason);
+#ifdef NANO_CUDA_Q8_TENSOR_EXPERIMENT
+        if (tensor_requested) {
+            // Also validate the experimental kernel image before loading weights.
+            check(cudaFuncGetAttributes(&attributes, q8_tensor_tile<Q8Op::Linear>),
+                  "load T4 INT8 Tensor Core experimental kernel");
+            q8.configure_tensor(true);
+        }
+#endif
+        if (tensor_requested)
+            std::fprintf(stderr, "CUDA Q8 tensor requested=1 mode=experimental-t4-int8-wmma (unqualified; stock pair and decoder paths)\n");
         check(cublasCreate(&blas), "create CUDA cuBLAS handle");
         const char* lt_env = std::getenv("NANO_CUDA_LT");
         use_lt = !(lt_env && lt_env[0] == '0' && lt_env[1] == '\0');

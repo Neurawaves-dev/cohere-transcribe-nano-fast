@@ -469,6 +469,7 @@ def run_experiment(args):
     env, env_evidence = environment(args)
     cases, identity, arms, commands = inputs(args)
     arm_modes = {arm: getattr(args, arm + "_sm75", None) for arm in ARMS}
+    tensor_modes = {arm: getattr(args, arm + "_tensor", None) for arm in ARMS}
     arm_env = {arm: dict(env) for arm in ARMS}
     if any(mode is not None for mode in arm_modes.values()):
         require(all(mode is not None for mode in arm_modes.values()),
@@ -477,6 +478,16 @@ def run_experiment(args):
         for arm, mode in arm_modes.items():
             arm_env[arm]["NANO_CUDA_SM75"] = mode
         env_evidence["arm_sm75"] = arm_modes
+    if any(mode is not None for mode in tensor_modes.values()):
+        require(all(mode is not None for mode in tensor_modes.values()),
+                "declare both --baseline-tensor and --candidate-tensor")
+        require(all(mode == "0" for mode in arm_modes.values()),
+                "tensor comparison requires both SM75 selectors explicitly stock (0)")
+        require("NANO_CUDA_Q8_TENSOR" not in env, "do not mix shared and per-arm tensor controls")
+        for arm, mode in tensor_modes.items():
+            arm_env[arm]["NANO_CUDA_Q8_TENSOR"] = mode
+        env_evidence["arm_tensor"] = tensor_modes
+    if any(mode is not None for mode in (*arm_modes.values(), *tensor_modes.values())):
         env_evidence["arm_dispatch_sha256"] = {
             arm: digest({k: v for k, v in arm_env[arm].items() if k.startswith(ENV_PREFIXES)})
             for arm in ARMS}
@@ -553,6 +564,14 @@ def run_experiment(args):
                                           if line.startswith("CUDA SM75 requested=all ")), "")
                         require(bool(optimized) == (expected_mode == "all"),
                                 f"unexpected optimized dispatch evidence ({arm})")
+                    if tensor_modes[arm] is not None:
+                        activated = next((line for line in diagnostic.splitlines()
+                                          if line.startswith("CUDA Q8 tensor selected=experimental-t4-int8-wmma ")), "")
+                        if tensor_modes[arm] == "1":
+                            require(activated and re.search(r"tensor_projection_submissions=[1-9][0-9]*", activated),
+                                    f"missing integrated T4 Tensor Core projection evidence ({arm})")
+                        else:
+                            require(not activated, f"unexpected Tensor Core dispatch ({arm})")
                     write(type="block_end", block=block, arm=arm, telemetry=telemetry(args.telemetry))
                     if args.settle:
                         time.sleep(args.settle)
@@ -593,6 +612,10 @@ def parser():
                         help="explicit SM75 policy for baseline; requires --candidate-sm75")
     engine.add_argument("--candidate-sm75", choices=("0", "1"),
                         help="explicit SM75 policy for candidate; requires --baseline-sm75")
+    engine.add_argument("--baseline-tensor", choices=("0", "1"),
+                        help="experimental T4 Q8 projection toggle; both SM75 selectors must be 0")
+    engine.add_argument("--candidate-tensor", choices=("0", "1"),
+                        help="experimental T4 Q8 projection toggle; both SM75 selectors must be 0")
     engine.add_argument("--asset-root", type=Path, default=ROOT, help="checkout with the staged public WAV files")
     engine.add_argument("--model", type=Path, default=MODEL)
     engine.add_argument("--pack", type=Path, required=True, help="identical pack for both arms")
