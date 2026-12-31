@@ -40,6 +40,22 @@ These diagnostics count host dispatches or graph submissions/captures; they are 
 
 In current source, `cuda_q8_boundary_enabled()` is deliberately compiled only for supported x86-64 glibc ≥2.42 with the relevant CUDA/FP32 flags, no fast math, round-to-nearest and no FTZ/DAZ; older libc builds use the legacy alignment route. The T4 archive records CUDA, compiler and GPU driver but not its libc version or FP-control state. The zero resident chunks/GELU count is consistent with this guard; the exact gating cause was not independently recorded. Do not remove that gate solely to obtain a higher RTFx.
 
+## Tensor Core experiment: executed, but slower
+
+A **separate T4 session** tested a same-Q8-pack hybrid INT8 WMMA implementation at [experimental revision `ce420464`](https://github.com/Neurawaves-dev/cohere-transcribe-nano-fast/tree/ce42046462c1c23725189acfa6258521eff1ce47), derived from `19e06ef`. This experiment is not part of main or the automatic policy. The ordinary CUDA-core SM75 bundle was disabled in both arms; only the experimental Tensor Core selector changed. Linear/QKV/residual projections used the signed INT8 WMMA route; pair/KV/GEMV retained stock kernels.
+
+| One English clip (25.68 s), native warm wall | Stock Q8 | Hybrid INT8 WMMA |
+|---|---:|---:|
+| RTFx | 141.60× | 121.88× |
+| Relative throughput | reference | **−13.92%** |
+| Median wall time | 181.36 ms | 210.69 ms |
+
+Two paired A/B and B/A blocks, two measured requests per arm/block, one warmup per arm/block, and four cold requests: all 16 responses matched stock. Scalar/DP4A/WMMA synthetic exactness passed, including row tails, bias and QKV. Both arms matched official text, neither matched the complete official interval list. The candidate reported 488 Tensor Core projection submissions per process; the other 304 projection submissions used stock kernels. Static disassembly showed IMMA in all three integrated kernel specializations; an Nsight Compute capture of `q8_tensor_tile<0>` measured **1,032,192 executed tensor-pipe instructions** (`sm__inst_executed_pipe_tensor.sum`). This is a genuine Tensor Core execution result, not a claim that every projection used Tensor Cores.
+
+The candidate exceeded the predeclared 5% slowdown cutoff, so the 28-clip benchmark was not run. **Do not merge or enable this experiment for speed.** The single-clip result and separate full-corpus CUDA-core result cannot be ranked by absolute RTFx.
+
+The second session reported glibc 2.39, below the guarded resident-boundary route's glibc 2.42 minimum; this confirms older libc exists on the tested T4 service, not the libc version of the first session. Evidence archive SHA-256: `6c71a7c321777f30329f11bc55142e376c2450ec7f098d7974bf91d440a382a4`; paired screen JSONL SHA-256: `611c4f65449c92132a33a59bd972ec14842d4a2ef41d325d0803adb1926cb6d3`. The same verified source Q8 pack as above was used.
+
 ## Boundary path: next compatibility qualification
 
 The host boundary GELU uses float `std::erf` while the optimized device path approximates double erf, checks binary32 rounding midpoints and falls back for ambiguous/invalid values. Different libc `erff` rounding can change hidden activations, scores, and ultimately word boundaries. A portable implementation must prove the host/reference agreement, not merely execute the same kernels.
@@ -72,4 +88,4 @@ Evidence retained locally from the completed one-shot, not a claim that a raw ar
 
 The hardened paired harness can parse the preserved T4 dispatch logs, requires positive applicable optimized counters (not just a mode header), rejects different effective GPUs and increased CPU fallback or reduced resident boundary coverage on a same-binary explicit-mode pair. Valid shape-specific alternate or non-applicable kernels remain reportable; a zero submission count cannot be counted as an optimization.
 
-The T4 automatic CUDA-core policy follows this explicit-selector qualification. Host policy tests verify automatic selection and stock override for the exact T4 product identities; the new automatic entry has not itself been rerun on T4. The separate INT8 Tensor Core experiment remains unqualified and off-by-default.
+The T4 automatic CUDA-core policy follows this explicit-selector qualification. Host policy tests verify automatic selection and stock override for the exact T4 product identities; the new automatic entry has not itself been rerun on T4. The separate INT8 Tensor Core experiment executed on T4 but was slower in the matched screen; it remains unqualified, off-by-default and outside main.

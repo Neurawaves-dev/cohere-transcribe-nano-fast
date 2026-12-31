@@ -20,6 +20,8 @@ The combined SM75 CUDA-core path achieved **+19.78%** warm wall throughput on GT
 | Historical CUDA E50, checkpoint | 28 clips · text only | 112.35× | 28/28 official text |
 | Historical CPU E27, opt-in panels | 28 clips · text only | 12.535× | 28/28 official text; not strict stage parity |
 
+A separate [same-pack T4 Tensor Core experiment](docs/t4-qualification.md#tensor-core-experiment-executed-but-slower) verified executed INT8 Tensor Core instructions, but was **13.92% slower in a one-clip screen**. It was not promoted or tested across the full corpus.
+
 These are **different benchmark scopes**, not interchangeable headline numbers. Historical ~210× packed results were from a single 25.68 s English clip. The latest 28-clip result is a wider workload; the matched cumulative speedup, not an isolated absolute figure, is the performance claim. See the [benchmark guide](docs/benchmarks.md) for raw sample provenance, separate timing metrics and thermal controls.
 
 **Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. The combined path is the automatic default for the qualified GTX 1650 Ti and T4 products; other eligible NVIDIA GPUs use stock by default until independently qualified.

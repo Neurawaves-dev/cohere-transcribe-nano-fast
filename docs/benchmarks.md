@@ -21,7 +21,7 @@ All four experiments used resident native JSONL, one host thread, same source Q8
 
 The two full-corpus runs are separate sessions: median GPU SM clock 1,560 MHz in the earlier run vs 1,350 MHz in the latest. Do not call 183.15× → 179.52× a code regression or add the two gains. The latest stock baseline was also substantially slower; compare the paired arms.
 
-The T4 run uses separate hardware, toolkit and boundary residency. Its own evidence and exact counters are in [T4 qualification](t4-qualification.md).
+The T4 run uses separate hardware, toolkit and boundary residency. Its own evidence and exact counters are in [T4 qualification](t4-qualification.md). A [separate T4 Tensor Core screen](t4-qualification.md#tensor-core-experiment-executed-but-slower) measured 141.60× → 121.88× (−13.92% throughput, one English clip, same Q8 pack and explicit stock control). Actual executed tensor instructions and exact stock responses were verified, but the full-corpus gate was not run because of the slowdown. This experimental route is not merged or selected by default.
 
 Raw evidence (1650 Ti): [latest 28-clip run](../benchmarks/runs/native/attention96/followup/wide28.jsonl), [earlier 28-clip run](../benchmarks/runs/native/attention96/followup/combined28.jsonl), [incremental three-clip run](../benchmarks/runs/native/attention96/followup/wide-screen.jsonl), [parity](../benchmarks/runs/native/attention96/followup/parity-wide28.jsonl), [measurement notes](cuda-attention96-experiment.md).
 
