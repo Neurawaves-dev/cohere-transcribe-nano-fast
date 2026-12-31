@@ -55,7 +55,7 @@ for arm in ("baseline", "candidate"):
 VERIFY
 ```
 
-Expected: baseline `149.87x`, candidate `179.52x`. To regenerate the four documentation visuals, run `python3 -B scripts/render-doc-charts.py` ([source](../scripts/render-doc-charts.py)). It reads versioned benchmark receipts and needs no runtime assets. The [SM75 reproduction](cuda-attention96-experiment.md#reproduction) describes executable build and paired benchmark commands, source hashes and required asset staging. The fail-closed paired harness is a separate local tooling branch (`d7ef317`); it is not silently assumed present on this branch.
+Expected: baseline `149.87x`, candidate `179.52x`. To regenerate the four documentation visuals, run `python3 -B scripts/render-doc-charts.py` ([source](../scripts/render-doc-charts.py)). It reads versioned benchmark receipts and needs no runtime assets. The [SM75 reproduction](cuda-attention96-experiment.md#reproduction) describes executable build and paired benchmark commands, source hashes and required asset staging. The [fail-closed paired harness](cuda-ab-harness.md) from `d7ef317` is now integrated; use `--baseline-sm75 0 --candidate-sm75 1` with the same binary to compare only the runtime selector.
 
 ## Read a result
 
@@ -108,6 +108,8 @@ Expected: `112.35x; 28/28 exact`. CPU E27: [corresponding JSONL](../benchmarks/r
 - Packed matrix allocation: 447.58 MiB, not total VRAM. [Memory breakdown](cuda-q8-150.md).
 
 ## Reproduce a comparison on your machine
+
+For iterative batch-one CUDA development, use the [paired A/B harness](cuda-ab-harness.md). It runs a single resident engine at a time, checks complete stock and optional official outputs, fingerprints its controls, and supports generic CUDA-event operator adapters without requiring another runtime implementation.
 
 Fix input/manifest, binary and weight digests, toolchain, backend, thread count, language/mode/timing, env flags. A/B and B/A in one session with predeclared warm-ups; retain every timed sample, medians/spread, full text/word intervals and alignment errors. Record clock, power, temperature, throttle/VRAM data; stop on hardware or correctness limits. Report reference vs stock parity separately; no human timing accuracy inferred.
 

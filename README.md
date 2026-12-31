@@ -21,7 +21,7 @@ The current **previously qualified SM75 build** achieved **+19.78% warm wall thr
 
 These are **different benchmark scopes**, not interchangeable headline numbers. Historical ~210× packed results were from a single 25.68 s English clip. The latest 28-clip result is a wider workload; the matched cumulative speedup, not an isolated absolute figure, is the performance claim. See the [benchmark guide](docs/benchmarks.md) for raw sample provenance, separate timing metrics and thermal controls.
 
-**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. On this integration branch the combined path is the automatic default on the qualified GTX 1650 Ti; other eligible NVIDIA GPUs use stock by default until independently qualified. Changes have not been merged into main.
+**Correctness:** the SM75 path preserves stock text in text-only, boundary and CTC gates, and exact stock intervals in boundary, CTC and supplied-transcript alignment. Both packed paths still match only 26/28 official transcripts and 1/28 complete official boundary lists; stock parity is not independent accuracy. The combined path is the automatic default on the qualified GTX 1650 Ti; other eligible NVIDIA GPUs use stock by default until independently qualified.
 
 [**Reproduce the SM75 results**](docs/cuda-attention96-experiment.md#reproduction) · [Full optimization history](docs/optimization-results.md) · [Branch and release-readiness audit](docs/branch-audit.md)
 

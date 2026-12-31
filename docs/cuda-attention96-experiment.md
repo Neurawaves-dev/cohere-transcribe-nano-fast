@@ -183,8 +183,7 @@ compute-sanitizer --tool memcheck --error-exitcode 9 "$run/packed" 0 1 1 33 65 1
 "$run/device-limits"
 ```
 
-The paired run locates the local `tooling/cuda-batch1-harness` worktree
-at `d7ef317`. The baseline comes from an independent source archive.
+The historical paired run located the separate `tooling/cuda-batch1-harness` worktree at `d7ef317`. The harness now ships in this source tree; the historical instructions below preserve the original control. The baseline comes from an independent source archive.
 
 ```bash
 HARNESS=$(git worktree list --porcelain | awk '
