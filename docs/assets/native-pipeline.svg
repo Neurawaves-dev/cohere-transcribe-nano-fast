@@ -35,7 +35,7 @@
 <path d="M792 219L792 254" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
 <path d="M651 319L623 319" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
 <path d="M339 319L311 319" fill="none" stroke="#b1c4d9" stroke-width="2" marker-end="url(#arrow)"/>
-<text x="28" y="421" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">CPU: AVX2 / OpenBLAS</text>
+<text x="28" y="421" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="start">CPU: native AVX2 + BLAS</text>
 <text x="932" y="421" fill="#b1c4d9" font-size="16" font-weight="400" text-anchor="end">CUDA Q8: resident weights + graph reuse</text>
 <text x="28" y="448" fill="#b1c4d9" font-size="15" font-weight="400" text-anchor="start">Packed decoder: ≤512 frames / tokens per segment; no cross-chunk context.</text>
 </g>

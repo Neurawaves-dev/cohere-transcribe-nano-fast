@@ -2,7 +2,7 @@
 
 ![Cohere Nano Fast — native speech recognition on consumer hardware](docs/assets/nano-fast-header.svg)
 
-A standalone C++20 inference engine for Cohere Transcribe 2 Nano, optimized for batch-one multilingual transcription on Linux x86-64. Native OpenBLAS/AVX2 CPU and packed CUDA Q8_0 paths run without a Python inference runtime. Nano Studio supplies an interactive terminal front end, resident requests, audio-chunk progress and optional word timestamps.
+A standalone C++20 inference engine for Cohere Transcribe 2 Nano, optimized for batch-one multilingual transcription on Linux x86-64. Native CPU inference with AVX2/FMA acceleration and packed NVIDIA CUDA Q8_0 paths run without a Python inference runtime. Nano Studio supplies an interactive terminal front end, resident requests, audio-chunk progress and optional word timestamps.
 
 [Quick start](#quick-start) · [Benchmarks](#measured-performance) · [Nano Studio](#nano-studio) · [Architecture](docs/README.md) · [Branch audit](docs/branch-audit.md) · [License](docs/licensing.md)
 

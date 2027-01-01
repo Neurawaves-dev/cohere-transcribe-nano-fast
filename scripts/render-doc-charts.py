@@ -103,7 +103,7 @@ def pipeline():
     p.extend([line(309, 157, 337, 157, arrow=True), line(621, 157, 649, 157, arrow=True),
               line(792, 219, 792, 254, arrow=True), line(651, 319, 623, 319, arrow=True),
               line(339, 319, 311, 319, arrow=True),
-              label(28, 421, "CPU: AVX2 / OpenBLAS", 16, MUTED),
+              label(28, 421, "CPU: native AVX2 + BLAS", 16, MUTED),
               label(932, 421, "CUDA Q8: resident weights + graph reuse", 16, MUTED, anchor="end"),
               label(28, 448, "Packed decoder: ≤512 frames / tokens per segment; no cross-chunk context.", 15, MUTED)])
     write("native-pipeline.svg", "Native speech-to-text pipeline",

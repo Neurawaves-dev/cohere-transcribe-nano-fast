@@ -4,7 +4,7 @@
 
 ## Before you build
 
-Requirements: x86-64, C++20, CMake ≥3.20, Ninja, pkg-config, OpenBLAS, libsndfile, libsamplerate, FFTW3f, ICU, nlohmann-json. OpenMP enables optional CPU panels.
+Requirements: x86-64, C++20, CMake ≥3.20, Ninja, pkg-config, OpenBLAS, libsndfile, libsamplerate, FFTW3f, ICU, nlohmann-json. OpenMP enables optional CPU panels. OpenBLAS remains a required build dependency for FP32 matrix products and thread control; the default CPU path also uses native AVX2/FMA INT8 weight-only matrix-vector kernels for eligible single-row linears.
 
 Debian/Ubuntu:
 

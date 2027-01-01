@@ -40,7 +40,7 @@ Packed CUDA: per-segment 512-frame/512-token decoder bounds; per-layer cross-att
 
 ## Backend boundaries
 
-- **CPU:** native checkpoint weights; OpenBLAS with AVX2-assisted integer paths. The strict default stays distinct from historical optional panel runs.
+- **CPU:** native checkpoint weights and AVX2/FMA INT8 weight-only matrix-vector kernels for eligible single-row linears. OpenBLAS provides FP32 multi-row GEMM, ineligible single-row GEMV and thread control. The panel-packed multi-row kernels remain opt-in and distinct from the strict default.
 - **Packed CUDA:** uses the source Q8_0 pack, 335 packed matrices, one device weight allocation and bounded per-chunk decoder buffers. CUDA is not the Python INT8 path.
 - **SM75 experiment:** a cumulative fork of the packed CUDA path; a build flag and device qualification gate the default packed CUDA bundle; explicit process modes permit stock controls and unqualified experiments. See [the active branch record](cuda-attention96-experiment.md).
 - **Vulkan:** experimental backend with independent state/fallback correctness gates. CPU direct-source Q8 is also a separate local experiment, not a shipped backend in this source tree.

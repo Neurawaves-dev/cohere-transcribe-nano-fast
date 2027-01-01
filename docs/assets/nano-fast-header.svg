@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="242" viewBox="0 0 960 242" role="img" aria-labelledby="title desc">
   <title id="title">Cohere Transcribe 2 Nano Fast</title>
-  <desc id="desc">Native C++20 speech recognition on Linux x86-64. OpenBLAS/AVX2 CPU and GTX 1650 Ti CUDA packed Q8_0 inference; resident JSONL, chunk-level text and word timestamps.</desc>
+  <desc id="desc">Native C++20 speech recognition on Linux x86-64. AVX2/FMA CPU acceleration and packed NVIDIA CUDA Q8_0 inference; qualified GTX 1650 Ti and T4, resident JSONL, chunk-level text and word timestamps.</desc>
   <defs>
     <linearGradient id="panel" x1="0" x2="1" y1="0" y2="1">
       <stop stop-color="#18243b"/><stop offset=".58" stop-color="#111b2d"/><stop offset="1" stop-color="#101826"/>
@@ -29,13 +29,13 @@
     <text x="33" y="126" font-size="17" font-weight="500" fill="#e1eafa">Native C++20 ASR · Linux x86-64</text>
     <g font-size="12.5" font-weight="650">
       <rect x="33" y="147" width="136" height="29" rx="6" fill="#263956" stroke="#405b81"/>
-      <text x="101" y="166" text-anchor="middle" fill="#b5cfff">OpenBLAS / AVX2</text>
+      <text x="101" y="166" text-anchor="middle" fill="#b5cfff">Native AVX2 CPU</text>
       <rect x="180" y="147" width="139" height="29" rx="6" fill="#1d413e" stroke="#38685f"/>
       <text x="249.5" y="166" text-anchor="middle" fill="#94e6c8">CUDA / Q8_0 INT8</text>
       <rect x="330" y="147" width="118" height="29" rx="6" fill="#252f46" stroke="#44536d"/>
       <text x="389" y="166" text-anchor="middle" fill="#d5def0">Resident JSONL</text>
     </g>
-    <text x="33" y="208" fill="#a6b7d0" font-size="14">GTX 1650 Ti · SM75 · no PyTorch or GGML in native inference</text>
+    <text x="33" y="208" fill="#a6b7d0" font-size="14">GTX 1650 Ti / T4 · SM75 · no PyTorch or GGML</text>
     <g transform="translate(542 34)">
       <rect width="112" height="152" rx="11" fill="#14243a" stroke="#405676"/>
       <text x="56" y="24" fill="#a8c2e6" font-size="11" font-weight="700" text-anchor="middle" letter-spacing=".8">AUDIO FILE</text>
